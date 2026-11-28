@@ -3,6 +3,7 @@ import { rscFetch } from "./rsc.ts";
 import * as F from "./features.ts";
 import * as R from "./routed.ts";
 import * as S from "./smsflow.ts";
+import * as CS from "./catalogsync.ts";
 import type { Env, User } from "./core.ts";
 import { HttpError, json, sb, rpc, audit, auth, requireAdmin } from "./core.ts";
 export type { Env };
@@ -234,7 +235,7 @@ async function handle(req: Request, e: Env): Promise<Response> {
       }
       return json({ id: u.id, email: u.email, confirmed: u.confirmed, profile, staff, ...(staffError ? { staff_error: staffError } : {}) });
     }
-    if (path.startsWith("admin/")) { const y = await R.adminRouted(e, u, req, path); if (y) return y; const x = await F.adminExtra(e, u, req, path); if (x) return x; return await admin(e, u, req, path); }
+    if (path.startsWith("admin/")) { const y = await CS.adminUnified(e, u, req, path) ?? await R.adminRouted(e, u, req, path); if (y) return y; const x = await F.adminExtra(e, u, req, path); if (x) return x; return await admin(e, u, req, path); }
     throw new HttpError(404, "not_found");
   } catch (x) {
     if (x instanceof HttpError) return json({ error: x.message.startsWith("db:") ? "server_error" : x.message }, x.status);
@@ -243,7 +244,7 @@ async function handle(req: Request, e: Env): Promise<Response> {
 }
 
 export default {
-  async scheduled(_c: unknown, e: Env) { try { await F.pollProcessing(e); } catch (x) { console.error("cron", (x as Error).message); } },
+  async scheduled(_c: unknown, e: Env) { try { await F.pollProcessing(e); } catch (x) { console.error("cron", (x as Error).message); } try { await CS.refreshStale(e); } catch (x) { console.error("cron catalog", (x as Error).message); } },
   async fetch(req: Request, e: Env): Promise<Response> {
     if (req.method === "OPTIONS" && new URL(req.url).pathname.startsWith("/api/")) {
       const r = withCors(req, e, new Response(null, { status: 204 }));

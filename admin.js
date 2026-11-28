@@ -5,8 +5,9 @@ const TABS = [
   ['orders', 'الطلبات', 'orders'],
   ['provider_orders', 'طلبات المزود', 'orders'],
   ['provider_catalog', 'المزود والتسعير', 'pricing'],
+  ['pv_catalog', 'الكتالوج الموحد', 'pricing'],
   ['pv_providers', 'المزودون', 'settings'],
-  ['pv_routing', 'التوجيه والربط', 'pricing'],
+  ['pv_routing', 'التوجيه (متقدم)', 'pricing'],
   ['pv_hooks', 'سجل Webhooks', 'settings'],
   ['customers', 'العملاء', 'support'],
   ['verifications', 'التوثيق', 'verification'],
@@ -168,7 +169,7 @@ const PV_SVC = ['gift_cards', 'game_keys', 'top_ups', 'steam', 'telegram', 'manu
 const pvHealth = (h) => `<span class="tag ${h === 'up' ? 'ok' : h === 'degraded' ? 'pg' : h ? 'bad' : ''}">${h === 'up' ? 'يعمل' : h === 'degraded' ? 'متدهور' : h === 'down' ? 'متوقف' : 'لم يُفحص'}</span>`;
 async function pvLoad() {
   PV.err = '';
-  try { if (A.tab === 'pv_providers') PV.prov = await api('/admin/providers'); else if (A.tab === 'pv_routing') PV.rt = await api('/admin/routing'); else PV.hooks = await api('/admin/webhooks/logs'); } catch (e) { PV.err = fmtErr(e); }
+  try { if (A.tab === 'pv_catalog') await pvcLoadAll(); else if (A.tab === 'pv_providers') PV.prov = await api('/admin/providers'); else if (A.tab === 'pv_routing') PV.rt = await api('/admin/routing'); else PV.hooks = await api('/admin/webhooks/logs'); } catch (e) { PV.err = fmtErr(e); }
   paint();
 }
 function pvProviders() {
@@ -201,7 +202,7 @@ function pvHooks() {
 }
 function pvBody() {
   if (PV.err) return `<div class="note">${esc(PV.err)}</div><button class="btn o" data-a="retry">إعادة المحاولة</button>`;
-  return A.tab === 'pv_providers' ? pvProviders() : A.tab === 'pv_routing' ? pvRouting() : pvHooks();
+  return A.tab === 'pv_catalog' ? pvcView() : A.tab === 'pv_providers' ? pvProviders() : A.tab === 'pv_routing' ? pvRouting() : pvHooks();
 }
 const PVH = {
   pv_check: (b) => guard(b, async () => { const r = await post('/admin/providers/check', { provider: b.dataset.id }); PV.bal[b.dataset.id] = r.balance; toast(r.health === 'up' ? tt('الاتصال سليم') : tt('فشل الفحص: ') + (r.error || r.health), r.health !== 'up'); await pvLoad(); }),
@@ -226,8 +227,64 @@ const PVH = {
   }),
   pv_replay: (b) => act(b, () => post('/admin/webhooks/replay', { id: Number(b.dataset.id) })),
 };
+
+/* ===== unified catalog wizard: sync -> pick -> margin -> publish ===== */
+const PVC_KINDS = { resellcodes: ['gift_cards', 'top_ups', 'game_keys'], bulkepin: ['giftcards', 'topups', 'gamekeys'] };
+const PVC_TPL = [['telegram-stars', 'Telegram Stars'], ['telegram-premium', 'Telegram Premium'], ['steam-topup', 'Steam Top-up']];
+const PVC = { prov: 'resellcodes', kind: 'gift_cards', q: '', groups: null, oq: '', op: '', offers: null, sugg: [], rate: 0, sel: new Set(), form: null, prev: null, prods: null };
+const pvcKey = (o) => [o.provider, o.kind, o.group_id, o.ext_id].join('|');
+const pvcRef = (k) => { const [provider, kind, group_id, ext_id] = k.split('|'); return { provider, kind, group_id, ext_id }; };
+const pvcMoney = (usd, lyd) => `$${esc(usd)}${lyd != null ? ` · ${esc(lyd)} د.ل` : ''}`;
+async function pvcLoadAll() { const [p, o] = await Promise.all([api('/admin/unified/products'), api('/admin/unified/offers?' + new URLSearchParams({ q: PVC.oq, provider: PVC.op }))]); PVC.prods = p.items; PVC.rate = p.rate; PVC.offers = o.offers; PVC.sugg = o.suggestions; }
+function pvcView() {
+  if (!PVC.prods) return '<div class="empty">جارٍ التحميل…</div>';
+  const g = PVC.groups;
+  const s1 = `<div class="box"><div class="sec" style="margin-top:0">١) مزامنة الكتالوج</div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:end"><label class="fld" style="margin:0;flex:1;min-width:120px"><span>المزود</span><select id="pvc_prov">${Object.keys(PVC_KINDS).map((k) => `<option value="${k}" ${PVC.prov === k ? 'selected' : ''}>${PV_LBL[k]}</option>`).join('')}</select></label>
+    <label class="fld" style="margin:0;flex:1;min-width:120px"><span>النوع</span><select id="pvc_kind">${PVC_KINDS[PVC.prov].map((k) => `<option ${PVC.kind === k ? 'selected' : ''}>${k}</option>`).join('')}</select></label>
+    <label class="fld" style="margin:0;flex:2;min-width:150px"><span>ابحث (Apple, PUBG…)</span><input id="pvc_q" value="${esc(PVC.q)}" dir="ltr"></label><button class="btn" data-a="pvc_search">بحث</button></div>
+    ${g ? (g.length ? g.map((x) => `<div class="row"><div class="g"><b dir="auto">${esc(x.name)}</b><div class="mut">${x.synced_at ? 'آخر مزامنة ' + fmtDate(x.synced_at) : 'لم تُجلب عروضه بعد'}</div></div><button class="btn s" data-a="pvc_sync" data-id="${esc(x.id)}" data-n="${esc(x.name)}">جلب العروض</button></div>`).join('') : '<div class="empty">لا نتائج</div>') : ''}
+    <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px"><button class="btn s o" data-a="pvc_refresh">تحديث الأسعار والتوفر الآن</button>${PVC_TPL.map(([k, l]) => `<button class="btn s o" data-a="pvc_tpl" data-id="${k}">+ ${l}</button>`).join('')}</div></div>`;
+  const sg = PVC.sugg.length ? `<div class="sec">تطابقات مقترحة</div>${PVC.sugg.map((s, i) => `<div class="box"><b dir="auto">${esc(s.offers[0].name)}</b> <span class="tag ${s.verified ? 'ok' : 'pg'}">${s.verified ? 'الدولة والعملة متطابقتان' : 'تحقق من الدولة/العملة'}</span><div class="mut" dir="ltr">${s.offers.map((o) => `${PV_LBL[o.provider]} $${esc(o.cost_usd)}${o.available ? '' : ' (غير متوفر)'}`).join(' | ')}</div><button class="btn s" style="margin-top:8px" data-a="pvc_from" data-i="${i}">إنشاء منتج موحد</button></div>`).join('')}` : '';
+  const offers = PVC.offers || [];
+  const s2 = `<div class="sec">٢) العروض المجلوبة (${offers.length})</div><div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:8px"><input id="pvc_oq" placeholder="بحث في العروض" value="${esc(PVC.oq)}" dir="ltr" style="flex:2;min-width:140px"><select id="pvc_op" style="flex:1;min-width:110px"><option value="">الكل</option>${['resellcodes', 'bulkepin'].map((k) => `<option value="${k}" ${PVC.op === k ? 'selected' : ''}>${PV_LBL[k]}</option>`).join('')}</select><button class="btn s" data-a="pvc_filter">تصفية</button></div>
+    ${offers.length ? offers.map((o) => `<label class="row" style="cursor:pointer"><input type="checkbox" data-a="pvc_sel" data-k="${esc(pvcKey(o))}" ${PVC.sel.has(pvcKey(o)) ? 'checked' : ''}><div class="g"><b dir="auto">${esc(o.name)}</b><div class="mut" dir="ltr">${esc(PV_LBL[o.provider])} · ${esc(o.group_name)} · $${esc(o.cost_usd)}${o.stock != null ? ' · stock ' + esc(o.stock) : ''}</div></div><span class="tag ${o.available ? 'ok' : 'bad'}">${o.available ? 'متوفر' : 'غير متوفر'}</span></label>`).join('') : '<div class="empty">اجلب عروض تصنيف من الخطوة ١</div>'}
+    <button class="btn w" style="margin-top:8px" data-a="pvc_form" ${PVC.sel.size ? '' : 'disabled'}>إنشاء منتج موحد من المحدد (${PVC.sel.size})</button>`;
+  const f = PVC.form; const pr = PVC.prev;
+  const s3 = f ? `<div class="box" style="margin-top:12px"><div class="sec" style="margin-top:0">٣) الربح والنشر</div>
+    <label class="fld"><span>اسم المنتج للزبون</span><input id="pvc_name" value="${esc(f.name)}"></label>
+    <div style="display:flex;gap:8px"><label class="fld" style="flex:1"><span>نسبة الربح %</span><input id="pvc_pct" value="${esc(f.percent)}" inputmode="decimal" dir="ltr"></label><label class="fld" style="flex:1"><span>ربح ثابت (USD)</span><input id="pvc_fix" value="${esc(f.fixed)}" inputmode="decimal" dir="ltr"></label></div>
+    ${f.template ? '<div class="mut">السعر يُحسب من عرض سعر حي عند الشراء (الكمية يكتبها الزبون).</div>' : ''}
+    ${pr ? `<div class="note"><b>سعر الزبون: ${pvcMoney(pr.customer_price_usd, pr.customer_price_lyd)}</b><div>ربح متوقع: $${esc(pr.profit_usd)}</div>${pr.offers.map((o) => `<div class="mut" dir="ltr">${esc(PV_LBL[o.provider])}: تكلفة $${esc(o.cost_usd)} → بيع ${pvcMoney(o.sell_usd, o.sell_lyd)}${o.available ? '' : ' (غير متوفر)'}</div>`).join('')}${PVC.rate ? '' : '<div class="mut">سعر الصرف غير مضبوط: الأسعار تظهر بالدولار.</div>'}</div>` : ''}
+    <div style="display:flex;gap:8px;flex-wrap:wrap">${f.template ? '' : '<button class="btn o" data-a="pvc_prev">حساب السعر</button>'}<button class="btn" data-a="pvc_pub">نشر المنتج</button><button class="btn o" data-a="pvc_cancel">إلغاء</button></div></div>` : '';
+  const s4 = `<div class="sec">٤) المنتجات المنشورة (${PVC.prods.length})</div>${PVC.prods.length ? PVC.prods.map((p) => `<div class="box"><div style="display:flex;justify-content:space-between;gap:8px;align-items:center"><b dir="auto">${esc(p.name)}</b><span class="tag ${p.enabled ? 'ok' : 'bad'}">${p.enabled ? 'مفعّل' : 'موقوف'}</span></div>
+    <div class="mut" dir="ltr">${esc(p.id)} · ${esc(p.service)} · ${p.percent != null ? esc(p.percent) + '% + $' + esc(p.fixed_usd) : 'ربح الخدمة/العام'}</div><div class="mut" dir="ltr">${p.offers.map((o) => `${esc(PV_LBL[o.provider] || o.provider)} ${o.cost_usd ? '$' + esc(o.cost_usd) : '—'}${o.available === false ? ' ✗' : ''}`).join(' | ')}</div>
+    <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px;align-items:center"><button class="btn s ${p.enabled ? 'o' : ''}" data-a="pvc_toggle" data-id="${esc(p.id)}" data-on="${p.enabled ? 0 : 1}">${p.enabled ? 'إيقاف' : 'تفعيل'}</button><button class="btn s o" data-a="pvc_margin" data-id="${esc(p.id)}">تعديل الربح</button>
+    <select id="pvm_${esc(p.id)}">${[['auto', 'تلقائي (الأرخص)'], ['pinned', 'مثبّت على مزود'], ['manual', 'يدوي (مزود محدد)'], ['disabled', 'معطّل']].map(([k, l]) => `<option value="${k}" ${p.mode === k ? 'selected' : ''}>${l}</option>`).join('')}</select>
+    <select id="pvp_${esc(p.id)}">${[...new Set(p.offers.map((o) => o.provider))].map((k) => `<option value="${k}" ${p.provider === k ? 'selected' : ''}>${esc(PV_LBL[k] || k)}</option>`).join('')}</select><button class="btn s" data-a="pvc_mode" data-id="${esc(p.id)}">حفظ الوضع</button></div></div>`).join('') : '<div class="empty">لا توجد منتجات منشورة بعد</div>'}`;
+  return s1 + sg + s2 + s3 + s4;
+}
+const pvcFormVals = () => ({ name: $('#pvc_name').value.trim(), percent: $('#pvc_pct').value.trim() || '0', fixed: $('#pvc_fix').value.trim() || '0' });
+const PVCH = {
+  pvc_search: (b) => guard(b, async () => { PVC.prov = $('#pvc_prov').value; PVC.kind = $('#pvc_kind').value; PVC.q = $('#pvc_q').value.trim(); try { PVC.groups = (await api('/admin/unified/groups?' + new URLSearchParams({ provider: PVC.prov, kind: PVC.kind, q: PVC.q }))).groups; } catch (e) { PVC.groups = []; toast(fmtErr(e), true); } paint(); }),
+  pvc_sync: (b) => guard(b, async () => { const r = await api('/admin/unified/sync', { method: 'POST', body: { provider: PVC.prov, kind: PVC.kind, group_id: b.dataset.id, name: b.dataset.n } }); toast(tt('تم جلب العروض: ') + r.count); await pvcLoadAll(); PVC.groups = (await api('/admin/unified/groups?' + new URLSearchParams({ provider: PVC.prov, kind: PVC.kind, q: PVC.q }))).groups; paint(); }),
+  pvc_refresh: (b) => guard(b, async () => { const r = await api('/admin/unified/refresh', { method: 'POST', body: {} }); toast(tt('تم تحديث مجموعات: ') + r.refreshed); await pvcLoadAll(); paint(); }),
+  pvc_filter: (b) => guard(b, async () => { PVC.oq = $('#pvc_oq').value.trim(); PVC.op = $('#pvc_op').value; await pvcLoadAll(); paint(); }),
+  pvc_sel: (b) => { const k = b.dataset.k; if (PVC.sel.has(k)) PVC.sel.delete(k); else PVC.sel.add(k); const x = $('[data-a=pvc_form]'); if (x) { x.disabled = !PVC.sel.size; x.textContent = tt('إنشاء منتج موحد من المحدد') + ` (${PVC.sel.size})`; } },
+  pvc_from: (b) => { const s = PVC.sugg[Number(b.dataset.i)]; PVC.sel = new Set(s.offers.map(pvcKey)); PVC.form = { name: s.offers[0].name, percent: '5', fixed: '0' }; PVC.prev = null; paint(); },
+  pvc_form: () => { const first = (PVC.offers || []).find((o) => PVC.sel.has(pvcKey(o))); PVC.form = { name: first ? first.name : '', percent: '5', fixed: '0' }; PVC.prev = null; paint(); },
+  pvc_tpl: (b) => { const t = PVC_TPL.find((x) => x[0] === b.dataset.id); PVC.form = { name: t[1], percent: '5', fixed: '0', template: t[0] }; PVC.prev = null; paint(); },
+  pvc_cancel: () => { PVC.form = null; PVC.prev = null; paint(); },
+  pvc_prev: (b) => guard(b, async () => { Object.assign(PVC.form, pvcFormVals()); PVC.prev = await post('/admin/unified/preview', { offers: [...PVC.sel].map(pvcRef), percent: PVC.form.percent, fixed_usd: PVC.form.fixed }); paint(); }),
+  pvc_pub: (b) => guard(b, async () => { const v = pvcFormVals(); Object.assign(PVC.form, v); const body = { name: v.name, percent: v.percent, fixed_usd: v.fixed }; if (PVC.form.template) body.template = PVC.form.template; else body.offers = [...PVC.sel].map(pvcRef); await post('/admin/unified/publish', body); toast(tt('تم نشر المنتج')); PVC.form = null; PVC.prev = null; PVC.sel = new Set(); await pvcLoadAll(); paint(); }),
+  pvc_toggle: (b) => guard(b, async () => { await post('/admin/unified/product', { id: b.dataset.id, enabled: b.dataset.on === '1' }); await pvcLoadAll(); paint(); }),
+  pvc_margin: (b) => { const cur = PVC.prods.find((p) => p.id === b.dataset.id); const pct = prompt(tt('نسبة الربح %'), cur?.percent ?? '5'); if (pct === null) return; const fx = prompt(tt('ربح ثابت (USD)'), cur?.fixed_usd ?? '0'); if (fx === null) return; guard(b, async () => { await post('/admin/unified/product', { id: b.dataset.id, percent: pct.trim(), fixed_usd: fx.trim() }); toast(tt('تم')); await pvcLoadAll(); paint(); }); },
+  pvc_mode: (b) => guard(b, async () => { const id = b.dataset.id; const mode = document.getElementById('pvm_' + id).value; await post('/admin/unified/product', { id, mode, provider: document.getElementById('pvp_' + id).value }); toast(tt('تم')); await pvcLoadAll(); paint(); }),
+};
+document.addEventListener('change', (e) => { if (e.target.id === 'pvc_prov') { PVC.prov = e.target.value; PVC.kind = PVC_KINDS[PVC.prov][0]; PVC.groups = null; paint(); } else if (e.target.id === 'pvc_kind') PVC.kind = e.target.value; });
 const H = {
   ...PVH,
+  ...PVCH,
   lang: () => setLang(nextLang()),
   ovclose: (b, e) => { if (e.target === b) closeM(); },
   close: closeM,

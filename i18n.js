@@ -138,3 +138,14 @@ Object.assign(DICT.en, {
   'الخدمة غير متوفرة حالياً، أُعيد المبلغ لمحفظتك': 'Service unavailable right now, your wallet was refunded', 'المنتج غير متاح الآن': 'Product unavailable right now', 'مدة الإيجار غير متاحة': 'Rental duration unavailable', 'لا يمكن إلغاء هذا الطلب': 'This order cannot be cancelled', 'خطأ داخلي، أعد المحاولة': 'Internal error, try again', 'المنتج غير موجود': 'Product not found',
 });
 RULES.en.push([/^\s*إيقاف (.+)$/, 'Disable $1'], [/^المنتجات الموحدة \((\d+)\)$/, 'Unified products ($1)'], [/^(\d+) يوم · ينتهي (.*)$/, '$1 days · expires $2'], [/^(\d+) يوم$/, '$1 days']);
+
+/* v7: unified catalog wizard */
+Object.assign(DICT.en, {
+  'الكتالوج الموحد': 'Unified catalog', 'التوجيه (متقدم)': 'Routing (advanced)', '١) مزامنة الكتالوج': '1) Sync the catalog', 'المزود': 'Provider', 'النوع': 'Type', 'ابحث (Apple, PUBG…)': 'Search (Apple, PUBG…)', 'بحث': 'Search', 'لا نتائج': 'No results',
+  'جلب العروض': 'Fetch offers', 'لم تُجلب عروضه بعد': 'Offers not fetched yet', 'تحديث الأسعار والتوفر الآن': 'Refresh prices & availability now', 'تطابقات مقترحة': 'Suggested matches', 'الدولة والعملة متطابقتان': 'Country & currency match', 'تحقق من الدولة/العملة': 'Verify country/currency', 'غير متوفر': 'Unavailable', 'متوفر': 'Available',
+  'إنشاء منتج موحد': 'Create unified product', 'بحث في العروض': 'Search offers', 'الكل': 'All', 'تصفية': 'Filter', 'اجلب عروض تصنيف من الخطوة ١': 'Fetch a category\'s offers in step 1', 'إنشاء منتج موحد من المحدد': 'Create a unified product from selection',
+  '٣) الربح والنشر': '3) Margin & publish', 'اسم المنتج للزبون': 'Product name for customers', 'نسبة الربح %': 'Profit %', 'ربح ثابت (USD)': 'Fixed profit (USD)', 'السعر يُحسب من عرض سعر حي عند الشراء (الكمية يكتبها الزبون).': 'The price is computed from a live quote at purchase time (the customer types the quantity).', 'حساب السعر': 'Calculate price', 'نشر المنتج': 'Publish product',
+  'سعر الصرف غير مضبوط: الأسعار تظهر بالدولار.': 'Exchange rate not set: prices show in USD.', 'مفعّل': 'Enabled', 'موقوف': 'Disabled', 'ربح الخدمة/العام': 'Service/global margin', 'إيقاف': 'Disable', 'تفعيل': 'Enable', 'تعديل الربح': 'Edit margin', 'حفظ الوضع': 'Save mode', 'لا توجد منتجات منشورة بعد': 'No published products yet', 'تم نشر المنتج': 'Product published',
+  'تم جلب العروض: ': 'Offers fetched: ', 'تم تحديث مجموعات: ': 'Groups refreshed: ',
+});
+RULES.en.push([/^إنشاء منتج موحد من المحدد \((\d+)\)$/, 'Create a unified product from selection ($1)'], [/^٢\) العروض المجلوبة \((\d+)\)$/, '2) Fetched offers ($1)'], [/^٤\) المنتجات المنشورة \((\d+)\)$/, '4) Published products ($1)'], [/^سعر الزبون: (.*)$/, 'Customer price: $1'], [/^ربح متوقع: (.*)$/, 'Expected profit: $1'], [/^آخر مزامنة (.*)$/, 'Last sync $1'], [/^(.*)د\.ل$/, '$1LYD'], [/^(.*) \(غير متوفر\)$/, '$1 (unavailable)'], [/^تكلفة (.*)$/, 'cost $1'], [/^→ بيع (.*)$/, '→ sell $1']);

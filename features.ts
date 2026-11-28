@@ -12,12 +12,13 @@ function dbErr(x: unknown): never {
   for (const c of ["insufficient_funds", "service_disabled", "verification_required", "out_of_limits", "bad_input"]) if (m.includes(c)) throw new HttpError(c === "insufficient_funds" ? 402 : c === "bad_input" ? 400 : 403, c);
   throw x;
 }
-const rscToHttp = (x: unknown) => x instanceof RscError ? new HttpError(x.status === 0 || x.status >= 500 ? 502 : x.status === 501 ? 501 : x.status === 429 ? 503 : x.status === 400 || x.status === 404 ? x.status : 409, x.type === "not_found" ? "category_not_found" : x.type) : x;
+const rscToHttp = (x: unknown) => x instanceof RscError ? new HttpError(x.status === 501 ? 501 : x.status === 0 || x.status >= 500 ? 502 : x.status === 429 ? 503 : x.status === 400 || x.status === 404 ? x.status : 409, x.type === "not_found" ? "category_not_found" : x.type) : x;
 
 // ---------- ReSellCodes order lifecycle ----------
 // 1) price from provider offer (server-side)  2) atomic wallet debit + order (DB computes sell price)
 // 3) claim paid->processing (only one winner)  4) provider POST  5) poll/sync -> complete or refund (idempotent)
-export async function placeProviderOrder(e: Env, u: User, body: any, f: typeof fetch = fetch) {
+// opts is set ONLY by server code (routed.ts for unified products): never read from the request body, so a customer cannot pick their own pricing key.
+export async function placeProviderOrder(e: Env, u: User, body: any, f: typeof fetch = fetch, opts?: { pricingKey?: string; name?: string }) {
   needEmail(u); const idem = key(body.idempotency_key); const service = String(body.service);
   const req = orderRequest(service, body); // validates documented body; 501 for unsupported services
   const m = fieldMap(e, service);
@@ -29,7 +30,7 @@ export async function placeProviderOrder(e: Env, u: User, body: any, f: typeof f
     if (service === "top_ups") { const defs = fieldDefs(oj, m); if (defs) validateFields(defs, req.body.fields); }
   } catch (x) { throw rscToHttp(x); }
   let orderId: string;
-  try { orderId = await rpc(e, "place_wallet_order", { p_user: u.id, p_service: service, p_product: `${service}:${offerId}`, p_name: offer.name, p_qty: req.quantity, p_unit_cost: offer.cost, /* decimal string */ p_key: idem }); } catch (x) { dbErr(x); }
+  try { orderId = await rpc(e, "place_wallet_order", { p_user: u.id, p_service: service, p_product: opts?.pricingKey ?? `${service}:${offerId}`, p_name: opts?.name ?? offer.name, p_qty: req.quantity, p_unit_cost: offer.cost, /* decimal string */ p_key: idem }); } catch (x) { dbErr(x); }
   if (!(await rpc(e, "claim_order", { p_order: orderId! }))) return json({ order_id: orderId!, status: "already_processing" }); // duplicate request: never calls the provider twice
   const [po] = await sb<any[]>(e, "provider_orders", { method: "POST", prefer: "return=representation", body: JSON.stringify({ order_id: orderId!, provider: "resellcodes", status: "sending" }) });
   try {

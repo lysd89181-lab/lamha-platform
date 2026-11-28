@@ -20,7 +20,7 @@ const dbErr = (x: unknown): never => { const m = String((x as Error).message || 
 
 // ---------- mapping + routing config (app_settings jsonb) ----------
 export type OfferRef = { provider: "bulkepin"; kind: Kind; input: Record<string, unknown> } | { provider: "resellcodes"; service: "gift_cards" | "game_keys" | "top_ups"; input: Record<string, unknown> };
-export type ProductMap = { name: string; service: string; mode?: "auto" | "pinned" | "manual" | "disabled"; provider?: string; offers: OfferRef[] };
+export type ProductMap = { name: string; service: string; mode?: "auto" | "pinned" | "manual" | "disabled"; provider?: string; offers: OfferRef[]; enabled?: boolean; fields?: { key: string; label: string; required: boolean }[]; catalog?: boolean };
 export type Routing = { products: Record<string, ProductMap>; cfg: RouteConfig & { meta?: Record<string, { checked_at: string; error?: string }> } };
 async function setting(e: Env, key: string, def: any) { const [r] = await sb<any[]>(e, `app_settings?key=eq.${key}&select=value`).catch(() => []); return r?.value ?? def; }
 const saveSetting = (e: Env, key: string, value: unknown) => sb(e, "app_settings?on_conflict=key", { method: "POST", prefer: "resolution=merge-duplicates", body: JSON.stringify({ key, value }) });
@@ -41,7 +41,7 @@ async function candidates(e: Env, p: ProductMap, pid: string, input: any, f: F):
         const body = { ...input, ...o.input, service: o.service }; const req = orderRequest(o.service, body); const m = fieldMap(e, o.service);
         const path = o.service === "gift_cards" ? `/gift-cards/categories/${encodeURIComponent(req.body.category_id)}/cards` : o.service === "game_keys" ? `/game-keys/${encodeURIComponent(req.body.game_id)}/keys` : `/top-ups/categories/${encodeURIComponent(req.body.category_id)}/offers`;
         const oid = String(req.body.card_id ?? req.body.key_id ?? req.body.offer_id);
-        out.push({ provider: "resellcodes", ref: { o, pkey: `${o.service}:${oid}` }, matched: true, available: true, cost: pickOffer(await rscFetch(e, path, {}, f), oid, m, req.quantity).cost });
+        out.push({ provider: "resellcodes", ref: { o, pkey: `routed:${pid}` }, matched: true, available: true, cost: pickOffer(await rscFetch(e, path, {}, f), oid, m, req.quantity).cost });
       }
     } catch (x) { if (!(x instanceof ProviderError || x instanceof RscError)) throw x; /* this provider cannot serve it right now: simply not a candidate */ }
   }
@@ -54,7 +54,7 @@ const routeCfg = (r: Routing, p: ProductMap): RouteConfig => ({ ...r.cfg, mode: 
 
 /** Customer quote: ONE price for the internal product, whichever provider would serve it. No provider/cost/route in the response. */
 export async function routedQuote(e: Env, u: User, body: any, f: F = fetch) {
-  needEmail(u); const { r, p, pid } = await mapOf(e, body?.product_id);
+  needEmail(u); const { r, p, pid } = await mapOf(e, body?.product_id); if (p.enabled === false) return json({ available: false });
   const res = rank(await candidates(e, p, pid, userInput(body?.input), f), routeCfg(r, p));
   if (!res.chosen) return json({ available: false });
   return json({ available: true, price_usd: await sellOf(e, p, res.chosen) });
@@ -64,7 +64,8 @@ export async function routedQuote(e: Env, u: User, body: any, f: F = fetch) {
 export async function placeRoutedOrder(e: Env, u: User, body: any, f: F = fetch) {
   needEmail(u); const idem = idemKey(body?.idempotency_key); const { r, p, pid } = await mapOf(e, body?.product_id);
   const expected = Number(body?.expected_price_usd); if (!Number.isFinite(expected) || expected <= 0) throw new HttpError(400, "expected_price_required");
-  const input = userInput(body?.input); const res = rank(await candidates(e, p, pid, input, f), routeCfg(r, p));
+  const input = userInput(body?.input); if (p.enabled === false) throw new HttpError(409, "product_unavailable");
+  const res = rank(await candidates(e, p, pid, input, f), routeCfg(r, p));
   if (!res.chosen) throw new HttpError(409, "product_unavailable");
   let last: HttpError | null = null;
   for (let i = 0; i < res.ranked.length; i++) {
@@ -74,7 +75,7 @@ export async function placeRoutedOrder(e: Env, u: User, body: any, f: F = fetch)
     try {
       const resp = o.provider === "bulkepin"
         ? await placeBulkEpinOrder(e, u, { kind: o.kind, input: { ...input, ...o.input }, cost: c.cost, product_id: pid, name: p.name, idempotency_key: key, route: res.ranked.map(x => ({ provider: x.provider, cost: x.cost })) }, f)
-        : await placeProviderOrder(e, u, { ...input, ...o.input, service: o.service, quantity: input.quantity ?? 1, idempotency_key: key }, f);
+        : await placeProviderOrder(e, u, { ...input, ...o.input, service: o.service, quantity: input.quantity ?? 1, idempotency_key: key }, f, { pricingKey: `routed:${pid}`, name: p.name });
       try { const j: any = await resp.clone().json(); if (j?.order_id) await audit(e, u.id, "route.decision", String(j.order_id), { product: pid, chosen: c.provider, cost: c.cost, sell: price, reason: res.reason, candidates: res.ranked.map(x => ({ provider: x.provider, cost: x.cost })) }); } catch { /* audit is best-effort */ }
       return resp;
     } catch (x) {
@@ -92,10 +93,10 @@ const RSC_USER: Record<string, string[]> = { gift_cards: [], game_keys: [], top_
 export async function routedProducts(e: Env, u: User) {
   needEmail(u); const r = await loadRouting(e); const off = new Set(r.cfg.disabledProviders || []); const out: { id: string; name: string; service: string; ask: string[] }[] = [];
   for (const [id, p] of Object.entries(r.products)) {
-    if (p.mode === "disabled") continue; const live = p.offers.filter(o => !off.has(o.provider)); if (!live.length) continue;
+    if (p.mode === "disabled" || p.enabled === false) continue; const live = p.offers.filter(o => !off.has(o.provider)); if (!live.length) continue;
     const ask = new Set<string>(); for (const o of live) for (const k of (o.provider === "bulkepin" ? KIND_USER[o.kind] : RSC_USER[o.service]) || []) if (!(k in o.input)) ask.add(k);
-    if (ask.has("fields")) continue; // free-form player fields cannot be rendered by the generic form yet
-    out.push({ id, name: p.name, service: p.service, ask: [...ask] });
+    if (ask.has("fields") && !p.fields?.length) continue; // player fields can be rendered only when the published product carries their definitions
+    out.push({ id, name: p.name, service: p.service, ask: [...ask], ...(ask.has("fields") ? { fields: p.fields } : {}) });
   }
   return json({ items: out });
 }

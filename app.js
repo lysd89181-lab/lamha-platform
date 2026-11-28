@@ -235,11 +235,11 @@ function xsBody() {
   return num || rn ? num + (rn ? `<div class="sh"><b>إيجار الأرقام</b></div>${rn}` : '') : '<div class="empty big"><b>لا توجد أرقام بعد</b></div>';
 }
 const xsVals = () => Object.fromEntries([...document.querySelectorAll('.xsf')].map((el) => [el.dataset.k, el.value.trim()]));
-const xsReq = (d) => { const v = d.vals || {}; const i = {}; for (const k of d.ask) if (v[k] !== '' && v[k] != null) i[k] = ['quantity', 'months'].includes(k) ? Number(v[k]) : v[k]; return d.type === 'prod' ? { product_id: d.id, input: i } : d.body; };
+const xsReq = (d) => { const v = d.vals || {}; const i = {}; for (const k of d.ask) { if (k === 'fields') { const f = {}; for (const df of d.fdefs || []) if (v['f:' + df.key]) f[df.key] = v['f:' + df.key]; if (Object.keys(f).length) i.fields = f; } else if (v[k] !== '' && v[k] != null) i[k] = ['quantity', 'months'].includes(k) ? Number(v[k]) : v[k]; } return d.type === 'prod' ? { product_id: d.id, input: i } : d.body; };
 function xsModal() {
   const d = XS.draft; const v = d.vals || {};
   modal(`<i class="grab"></i><div class="bh2"><div class="g"><h3 dir="auto">${esc(d.title)}</h3></div><button class="bk" data-a="close" aria-label="إغلاق">${ic('x')}</button></div>
-  ${d.ask.map((k) => `<label class="fld"><span>${XS_ASK[k] || esc(k)}</span><input class="xsf" data-k="${esc(k)}" value="${esc(v[k] || '')}" ${['quantity', 'months', 'amount'].includes(k) ? 'inputmode="numeric"' : ''} dir="ltr" maxlength="200" autocomplete="off"></label>`).join('')}
+  ${d.ask.map((k) => k === 'fields' ? (d.fdefs || []).map((df) => `<label class="fld"><span dir="auto">${esc(df.label || df.key)}</span><input class="xsf" data-k="f:${esc(df.key)}" value="${esc(v['f:' + df.key] || '')}" dir="auto" maxlength="100" autocomplete="off"></label>`).join('') : `<label class="fld"><span>${XS_ASK[k] || esc(k)}</span><input class="xsf" data-k="${esc(k)}" value="${esc(v[k] || '')}" ${['quantity', 'months', 'amount'].includes(k) ? 'inputmode="numeric"' : ''} dir="ltr" maxlength="200" autocomplete="off"></label>`).join('')}
   <div class="sum"><div><small>السعر</small><h4>${d.price != null ? xsMny(d.price) : '—'}</h4></div><div class="rem"><small>رصيد محفظتك</small><b>${st.wallet ? mW(st.wallet.balance) : '—'}</b></div></div>
   <div class="mut" style="margin-bottom:10px">يُخصم من رصيد محفظتك. السعر النهائي يؤكده الخادم.</div>
   <button class="cta" data-a="${d.price == null ? 'xsquote' : 'xsgo'}">${ic('bolt', 20, 2.2)} ${d.price == null ? 'عرض السعر' : 'تأكيد الشراء'}</button>`);
@@ -249,7 +249,7 @@ const xsOpen = (d, auto) => { XS.draft = { vals: {}, price: null, key: uuid(), .
 Object.assign(H, {
   xsseg: (b) => { XS.seg = b.dataset.k; XS.err = ''; paint(); xsLoad(); },
   xssvc: (b) => { XS.svc = b.dataset.n; paint(); },
-  xsprod: (b) => { const p = (XS.prods || []).find((x) => x.id === b.dataset.id); if (p) xsOpen({ type: 'prod', id: p.id, title: p.name, ask: p.ask || [], q: '/routed/quote', o: '/routed/order' }, !(p.ask || []).length); },
+  xsprod: (b) => { const p = (XS.prods || []).find((x) => x.id === b.dataset.id); if (p) xsOpen({ type: 'prod', id: p.id, title: p.name, ask: p.ask || [], fdefs: p.fields || [], q: '/routed/quote', o: '/routed/order' }, !(p.ask || []).length); },
   xsnum: () => { const c = $('#xsc')?.value || XS.country || (XS.cat?.countries || [])[0]?.code; XS.country = c; xsOpen({ type: 'sms', title: `${XS.svc} · ${(XS.cat.countries || []).find((x) => x.code === c)?.name || c}`, ask: [], body: { country: c, service: XS.svc }, q: '/sms/quote', o: '/sms/order' }, true); },
   xsrent: () => { const r = XS.rent.find((x) => String(x.id) === ($('#xsr')?.value || XS.rid)) || XS.rent[0]; const days = Number($('#xsd')?.value || XS.days || r.days[0]); xsOpen({ type: 'rent', title: `${r.name} · ${days}`, ask: [], body: { id: r.id, days }, q: '/rental/quote', o: '/rental/order' }, true); },
   xsquote: (b) => guard(b, xsQuote),
