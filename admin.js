@@ -5,6 +5,9 @@ const TABS = [
   ['orders', 'الطلبات', 'orders'],
   ['provider_orders', 'طلبات المزود', 'orders'],
   ['provider_catalog', 'المزود والتسعير', 'pricing'],
+  ['pv_providers', 'المزودون', 'settings'],
+  ['pv_routing', 'التوجيه والربط', 'pricing'],
+  ['pv_hooks', 'سجل Webhooks', 'settings'],
   ['customers', 'العملاء', 'support'],
   ['verifications', 'التوثيق', 'verification'],
   ['payments', 'المدفوعات', 'finance'],
@@ -103,6 +106,7 @@ function catalogTab() {
 
 function body() {
   if (A.tab === 'provider_catalog') return catalogTab();
+  if (A.tab.startsWith('pv_')) return pvBody();
   if (A.err) return `<div class="note">${esc(A.err)}</div><button class="btn o" data-a="retry">إعادة المحاولة</button>`;
   if (A.data == null) return '<div class="empty">جارٍ التحميل…</div>';
   const d = A.data;
@@ -133,6 +137,7 @@ function paint() {
 
 async function load() {
   if (A.tab === 'provider_catalog') { paint(); pcLoadRules(); return; }
+  if (A.tab.startsWith('pv_')) { paint(); pvLoad(); return; }
   A.data = null; A.err = ''; paint();
   const t = A.tab;
   try {
@@ -154,7 +159,75 @@ async function pcLoadOffers() {
   catch (e) { PC.offers = []; PC.err = fmtErr(e); }
   PC.loading = false; paint();
 }
+/* ===== providers / routing / webhooks (admin) ===== */
+const PV = { prov: null, bal: {}, raw: { out: '' }, rt: null, hooks: null, edit: null, err: '' };
+const PV_LBL = { bulkepin: 'Bulk Epin', smspool: 'SMSPool', resellcodes: 'ReSellCodes' };
+const PV_KINDS = ['topups', 'giftcards', 'gamekeys', 'steam-gift', 'steam-topup', 'telegram-stars', 'telegram-premium', 'manual'];
+const PV_OFFERS = [['', '— بدون —'], ...PV_KINDS.map((k) => ['bulkepin|' + k, 'Bulk Epin · ' + k]), ['resellcodes|gift_cards', 'ReSellCodes · gift_cards'], ['resellcodes|game_keys', 'ReSellCodes · game_keys'], ['resellcodes|top_ups', 'ReSellCodes · top_ups']];
+const PV_SVC = ['gift_cards', 'game_keys', 'top_ups', 'steam', 'telegram', 'manual'];
+const pvHealth = (h) => `<span class="tag ${h === 'up' ? 'ok' : h === 'degraded' ? 'pg' : h ? 'bad' : ''}">${h === 'up' ? 'يعمل' : h === 'degraded' ? 'متدهور' : h === 'down' ? 'متوقف' : 'لم يُفحص'}</span>`;
+async function pvLoad() {
+  PV.err = '';
+  try { if (A.tab === 'pv_providers') PV.prov = await api('/admin/providers'); else if (A.tab === 'pv_routing') PV.rt = await api('/admin/routing'); else PV.hooks = await api('/admin/webhooks/logs'); } catch (e) { PV.err = fmtErr(e); }
+  paint();
+}
+function pvProviders() {
+  if (!PV.prov) return '<div class="empty">جارٍ التحميل…</div>';
+  const bal = Object.entries(PV.bal).filter(([, v]) => v != null).map(([k, v]) => `<div class="mut" dir="ltr">${esc(PV_LBL[k] || k)}: ${esc(typeof v === 'object' ? JSON.stringify(v) : v)}</div>`).join('');
+  const P2 = ['/ping', '/balance', '/catalog', '/products', '/offers', '/transactions'];
+  return `<div class="tw"><table><thead><tr><th>المزود</th><th>المفتاح</th><th>الحالة</th><th>آخر فحص</th><th>آخر خطأ</th><th>الطلبات</th><th>ناجحة</th><th>فاشلة</th><th>للمراجعة</th><th></th></tr></thead><tbody>${PV.prov.map((r) => `<tr><td data-l="المزود">${esc(PV_LBL[r.provider] || r.provider)}</td><td data-l="المفتاح">${r.configured ? 'مضبوط' : 'غير مضبوط'}</td><td data-l="الحالة">${pvHealth(r.health)}${r.disabled ? ' <span class="tag bad">معطّل</span>' : ''}</td><td data-l="آخر فحص">${r.checked_at ? fmtDate(r.checked_at) : '—'}</td><td data-l="آخر خطأ" dir="ltr">${esc(r.last_error || '—')}</td><td data-l="الطلبات">${esc(r.orders)}</td><td data-l="ناجحة">${esc(r.completed)}</td><td data-l="فاشلة">${esc(r.failed)}</td><td data-l="للمراجعة">${esc(r.needs_review)}</td><td data-l="">${ob('pv_check', r.provider, 'فحص الاتصال')}</td></tr>`).join('')}</tbody></table></div>${bal ? `<div class="box" style="margin-top:12px"><div class="sec" style="margin-top:0">الرصيد لدى المزود</div>${bal}</div>` : ''}
+  <div class="box" style="margin-top:12px"><div class="sec" style="margin-top:0">Bulk Epin: رد خام (لإعداد الربط)</div><div class="mut" style="margin-bottom:8px">اجلب الرد الحقيقي وانسخه وأرسله لإكمال BULKEPIN_FIELD_MAP. لا يظهر أي مفتاح.</div>
+  <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:end"><label class="fld" style="flex:1;min-width:130px;margin:0"><span>المسار</span><select id="pv_rp">${P2.map((p) => `<option>${p}</option>`).join('')}</select></label><label class="fld" style="flex:1;min-width:130px;margin:0"><span>kind</span><input id="pv_rk" value="giftcards" dir="ltr"></label><label class="fld" style="flex:1;min-width:130px;margin:0"><span>id (اختياري)</span><input id="pv_ri" dir="ltr"></label><button class="btn" data-a="pv_raw">جلب</button></div>
+  ${PV.raw.out ? `<pre dir="ltr" style="white-space:pre-wrap;word-break:break-all;max-height:320px;overflow:auto;background:var(--chip);padding:10px;border-radius:10px;margin:10px 0 6px;font-size:11.5px" data-notr="1">${esc(PV.raw.out.slice(0, 12000))}</pre><button class="btn s o" data-a="pv_copy">نسخ</button>` : ''}</div>`;
+}
+function pvRouting() {
+  if (!PV.rt) return '<div class="empty">جارٍ التحميل…</div>';
+  const products = PV.rt.products || {}; const cfg = PV.rt.cfg || {}; const dis = cfg.disabledProviders || []; const ids = Object.keys(products); const ed = PV.edit;
+  const offerSel = (i) => { const o = ed?.offers?.[i]; const v = o ? (o.provider === 'bulkepin' ? 'bulkepin|' + o.kind : 'resellcodes|' + o.service) : ''; return `<div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:8px"><select id="pv_o${i}" style="flex:1;min-width:170px">${PV_OFFERS.map(([k, l]) => `<option value="${k}" ${k === v ? 'selected' : ''}>${l}</option>`).join('')}</select><textarea id="pv_oi${i}" rows="2" dir="ltr" style="flex:2;min-width:200px" placeholder='{"quantity":100}'>${o && Object.keys(o.input || {}).length ? esc(JSON.stringify(o.input)) : ''}</textarea></div>`; };
+  const form = ed ? `<div class="box"><div class="sec" style="margin-top:0">${ed.id ? 'تعديل منتج' : 'إضافة منتج'}</div>
+    <label class="fld"><span>المعرّف (a-z 0-9 _ -)</span><input id="pv_id" value="${esc(ed.id || '')}" dir="ltr" ${ed.id ? 'readonly' : ''}></label><label class="fld"><span>الاسم الظاهر للزبون</span><input id="pv_name" value="${esc(ed.name || '')}"></label>
+    <label class="fld"><span>الخدمة</span><select id="pv_srv">${PV_SVC.map((k) => `<option ${ed.service === k ? 'selected' : ''}>${k}</option>`).join('')}</select></label>
+    <label class="fld"><span>وضع التوجيه</span><select id="pv_mode">${[['auto', 'تلقائي (الأرخص)'], ['pinned', 'مثبّت على مزود'], ['manual', 'يدوي (مزود محدد)'], ['disabled', 'معطّل']].map(([k, l]) => `<option value="${k}" ${(ed.mode || 'auto') === k ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
+    <label class="fld"><span>المزود (للمثبّت/اليدوي فقط)</span><select id="pv_prov"><option value="">—</option>${['bulkepin', 'resellcodes'].map((k) => `<option ${ed.provider === k ? 'selected' : ''}>${k}</option>`).join('')}</select></label>
+    <div class="mut" style="margin-bottom:6px">العروض: النوع + مدخلات ثابتة JSON (مثل category_id, offer_id). ما يكتبه الزبون لا يغيّر هذه القيم.</div>${[0, 1, 2].map(offerSel).join('')}
+    <div style="display:flex;gap:8px"><button class="btn" data-a="pv_save">حفظ</button><button class="btn o" data-a="pv_cancel">إلغاء</button></div></div>` : `<button class="btn w" data-a="pv_edit" data-id="">إضافة منتج</button>`;
+  return `<div class="box"><div class="sec" style="margin-top:0">إعدادات التوجيه</div><div style="display:flex;gap:14px;flex-wrap:wrap;margin-bottom:8px">${['bulkepin', 'resellcodes'].map((k) => `<label style="display:flex;gap:6px;align-items:center"><input type="checkbox" class="pvdis" value="${k}" ${dis.includes(k) ? 'checked' : ''}> إيقاف ${PV_LBL[k]}</label>`).join('')}</div>
+    <label class="fld"><span>أدنى ربح متوقع (USD) — فارغ = بدون حد</span><input id="pv_minp" value="${esc(cfg.minProfitUsd || '')}" dir="ltr" inputmode="decimal"></label><button class="btn s" data-a="pv_cfg">حفظ الإعدادات</button></div>
+    <div class="sec">المنتجات الموحدة (${ids.length})</div>${ids.length ? table(ids.map((id) => ({ id, name: products[id].name, service: products[id].service, mode: products[id].mode || 'auto', provider: products[id].provider || '—', offers: products[id].offers.map((o) => o.provider + ':' + (o.kind || o.service)).join(' , ') })), (r) => ob('pv_edit', r.id, 'تعديل', 'o') + ob('pv_del', r.id, 'حذف', 'd')) : '<div class="empty">لا توجد منتجات موحدة بعد</div>'}<div style="margin-top:12px">${form}</div>`;
+}
+function pvHooks() {
+  if (!PV.hooks) return '<div class="empty">جارٍ التحميل…</div>';
+  return `<div class="mut" style="margin-bottom:8px">أحداث SMSPool المستلمة. «لم تُعالج» تعني فشلت المعالجة: أعدها بعد حل السبب.</div>${table(PV.hooks.map((h) => ({ id: h.id, event: h.payload?.event || '—', event_id: h.event_id, processed_at: h.processed_at })), (r) => (r.processed_at ? '' : ob('pv_replay', r.id, 'إعادة معالجة')))}`;
+}
+function pvBody() {
+  if (PV.err) return `<div class="note">${esc(PV.err)}</div><button class="btn o" data-a="retry">إعادة المحاولة</button>`;
+  return A.tab === 'pv_providers' ? pvProviders() : A.tab === 'pv_routing' ? pvRouting() : pvHooks();
+}
+const PVH = {
+  pv_check: (b) => guard(b, async () => { const r = await post('/admin/providers/check', { provider: b.dataset.id }); PV.bal[b.dataset.id] = r.balance; toast(r.health === 'up' ? tt('الاتصال سليم') : tt('فشل الفحص: ') + (r.error || r.health), r.health !== 'up'); await pvLoad(); }),
+  pv_raw: (b) => guard(b, async () => {
+    const q = new URLSearchParams({ path: $('#pv_rp').value }); const k = $('#pv_rk').value.trim(); const i = $('#pv_ri').value.trim(); if (k) q.set('kind', k); if (i) q.set('id', i);
+    try { PV.raw.out = JSON.stringify((await api('/admin/bulkepin/raw?' + q)).data, null, 2); } catch (e) { PV.raw.out = fmtErr(e); } paint();
+  }),
+  pv_copy: () => { try { navigator.clipboard.writeText(PV.raw.out).then(() => toast(tt('تم النسخ'))); } catch { toast(tt('تعذّر النسخ'), true); } },
+  pv_cfg: (b) => act(b, () => api('/admin/routing/config', { method: 'PUT', body: { disabledProviders: [...document.querySelectorAll('.pvdis:checked')].map((x) => x.value), minProfitUsd: $('#pv_minp').value.trim() } })),
+  pv_edit: (b) => { const id = b.dataset.id; PV.edit = id ? { id, ...PV.rt.products[id] } : {}; paint(); },
+  pv_cancel: () => { PV.edit = null; paint(); },
+  pv_del: (b) => { if (confirm(tt('حذف هذا المنتج؟'))) act(b, () => post('/admin/routing/product/remove', { id: b.dataset.id })); },
+  pv_save: (b) => guard(b, async () => {
+    const offers = [];
+    for (let i = 0; i < 3; i++) {
+      const v = $('#pv_o' + i).value; if (!v) continue; const [prov, kind] = v.split('|'); let input = {};
+      try { input = JSON.parse($('#pv_oi' + i).value.trim() || '{}'); } catch { return toast(tt('JSON غير صالح في العرض ') + (i + 1), true); }
+      offers.push(prov === 'bulkepin' ? { provider: 'bulkepin', kind, input } : { provider: 'resellcodes', service: kind, input });
+    }
+    const body = { id: $('#pv_id').value.trim(), name: $('#pv_name').value.trim(), service: $('#pv_srv').value, mode: $('#pv_mode').value, offers }; const p = $('#pv_prov').value; if (p) body.provider = p;
+    await api('/admin/routing/product', { method: 'PUT', body }); PV.edit = null; toast(tt('تم')); await pvLoad();
+  }),
+  pv_replay: (b) => act(b, () => post('/admin/webhooks/replay', { id: Number(b.dataset.id) })),
+};
 const H = {
+  ...PVH,
   lang: () => setLang(nextLang()),
   ovclose: (b, e) => { if (e.target === b) closeM(); },
   close: closeM,

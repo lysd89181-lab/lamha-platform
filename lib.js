@@ -29,6 +29,7 @@ const ERR = {
   already_pending: 'طلب التوثيق قيد المراجعة', already_verified: 'حسابك موثق', payment_link_failed: 'تعذّر إنشاء رابط الدفع', idempotency_key_required: 'خطأ داخلي، أعد المحاولة',
   shein_expired: 'رابط السلة منتهي', shein_bad_link: 'رابط SHEIN غير صالح', shein_risk: 'SHEIN رفضت الطلب مؤقتاً، حاول بعد دقائق', shein_upstream: 'تعذّر قراءة السلة من SHEIN', shein_network: 'تعذّر الوصول إلى SHEIN',
   item_not_orderable: 'منتج غير متاح للطلب', item_sold_out: 'منتج نفد', item_no_usd_price: 'لا يتوفر سعر بالدولار لهذا المنتج', bad_quantity: 'الكمية غير صالحة (1-100)', no_items: 'اختر كمية لمنتج واحد على الأقل', item_not_in_cart: 'المنتج لم يعد في السلة', server_error: 'خطأ في الخادم', offer_gone: 'العرض لم يعد متاحاً', stock_short: 'الكمية المتوفرة غير كافية',
+  out_of_stock: 'الخدمة غير متوفرة حالياً، أُعيد المبلغ لمحفظتك', product_unavailable: 'المنتج غير متاح الآن', invalid_days: 'مدة الإيجار غير متاحة', not_cancellable: 'لا يمكن إلغاء هذا الطلب', expected_price_required: 'خطأ داخلي، أعد المحاولة', product_not_found: 'المنتج غير موجود',
 };
 const errMsg = (e) => {
   if (e?.debugDetail) return e.debugDetail;

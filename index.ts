@@ -1,9 +1,13 @@
 // LAMHA Worker — all sensitive logic is server-side. Secrets come from env only.
 import { rscFetch } from "./rsc.ts";
 import * as F from "./features.ts";
+import * as R from "./routed.ts";
+import * as S from "./smsflow.ts";
 import type { Env, User } from "./core.ts";
 import { HttpError, json, sb, rpc, audit, auth, requireAdmin } from "./core.ts";
 export type { Env };
+F.registerSyncer("bulkepin", R.syncBulkEpinOrder);
+F.registerSyncer("smspool", S.syncSmsPoolOrder);
 
 // ---------- Crypto ----------
 const enc = new TextEncoder();
@@ -177,6 +181,7 @@ async function handle(req: Request, e: Env): Promise<Response> {
     }
     if (path === "config") return new Response(JSON.stringify({ supabase_url: e.SUPABASE_URL, publishable_key: e.SUPABASE_PUBLISHABLE_KEY }), { headers: { "content-type": "application/json", "cache-control": "public, max-age=300" } }); // public values only
     if (path === "webhooks/ezone" && req.method === "POST") return await ezoneWebhook(e, req);
+    if (path === "webhooks/smspool" && req.method === "POST") return await R.smspoolWebhook(e, req);
     const u = await auth(e, req);
     if (path === "wallet" && req.method === "GET") return await walletGet(e, u);
     if (path === "wallet/topup" && req.method === "POST") return await topup(e, u, req);
@@ -185,6 +190,19 @@ async function handle(req: Request, e: Env): Promise<Response> {
     if (path === "shop/categories" && req.method === "GET") return await F.shopCategories(e, url);
     if (path === "shop/offers" && req.method === "GET") return await F.shopOffers(e, url);
     if (path === "orders" && req.method === "POST") return await F.placeProviderOrder(e, u, await req.json());
+    if (path === "routed/quote" && req.method === "POST") return await R.routedQuote(e, u, await req.json());
+    if (path === "routed/order" && req.method === "POST") return await R.placeRoutedOrder(e, u, await req.json());
+    if (path === "routed/products" && req.method === "GET") return await R.routedProducts(e, u);
+    if (path === "sms/catalog" && req.method === "GET") return await S.smsCatalog(e, u);
+    if (path === "rental/catalog" && req.method === "GET") return await S.rentalCatalog(e, u);
+    if (path === "rental/orders" && req.method === "GET") return await S.rentalList(e, u);
+    if (path === "sms/quote" && req.method === "POST") return await S.smsQuote(e, u, await req.json());
+    if (path === "sms/order" && req.method === "POST") return await S.placeSmsOrder(e, u, await req.json());
+    if (path === "sms/cancel" && req.method === "POST") return await S.cancelSms(e, u, await req.json());
+    if (path === "sms/orders" && req.method === "GET") return await S.smsList(e, u);
+    if (path === "rental/quote" && req.method === "POST") return await S.rentalQuote(e, u, await req.json());
+    if (path === "rental/order" && req.method === "POST") return await S.placeRentalOrder(e, u, await req.json());
+    if (path === "rental/messages" && req.method === "GET") return await S.rentalMessages(e, u, url.searchParams.get("number") || "");
     const om = path.match(/^orders\/(\d+)(\/codes)?$/); if (om && req.method === "GET") return om[2] ? await F.orderCodes(e, u, om[1]) : await F.orderDetail(e, u, om[1]);
     if (path === "shein/cart" && req.method === "POST") return await F.sheinCart(u, await req.json());
     if (path === "shein/quote" && req.method === "POST") return await F.sheinQuote(e, u, await req.json());
@@ -216,7 +234,7 @@ async function handle(req: Request, e: Env): Promise<Response> {
       }
       return json({ id: u.id, email: u.email, confirmed: u.confirmed, profile, staff, ...(staffError ? { staff_error: staffError } : {}) });
     }
-    if (path.startsWith("admin/")) { const x = await F.adminExtra(e, u, req, path); if (x) return x; return await admin(e, u, req, path); }
+    if (path.startsWith("admin/")) { const y = await R.adminRouted(e, u, req, path); if (y) return y; const x = await F.adminExtra(e, u, req, path); if (x) return x; return await admin(e, u, req, path); }
     throw new HttpError(404, "not_found");
   } catch (x) {
     if (x instanceof HttpError) return json({ error: x.message.startsWith("db:") ? "server_error" : x.message }, x.status);

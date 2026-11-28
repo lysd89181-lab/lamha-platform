@@ -46,7 +46,7 @@ function homeView() {
   return `<div class="hero2">${head()}<div class="hi"><span>أهلاً بك</span><b>${esc(nm())}</b></div>
   <div class="bal"><div class="bt"><div><small>رصيد المحفظة</small><h2>${w ? mW(w.balance) : '…'}</h2></div><div class="ey">${ic('wallet')}</div></div>
   <div class="bb"><button class="b1" data-a="tab" data-k="wallet">${ic('bolt')} شحن الرصيد</button><button class="b2" data-a="tab" data-k="wallet">${ic('stack')} السجل</button></div></div></div>
-  <div class="bd"><div class="qa">${qa('cards', 'هدايا', 'gift', g === 'cards')}${qa('games', 'ألعاب', 'game', g === 'games')}${qa('shein', 'SHEIN', 'S', false)}<button data-a="soon"><span>${ic('grid')}</span>المزيد</button></div>
+  <div class="bd"><div class="qa">${qa('cards', 'هدايا', 'gift', g === 'cards')}${qa('games', 'ألعاب', 'game', g === 'games')}${qa('shein', 'SHEIN', 'S', false)}<button data-a="tab" data-k="more"><span>${ic('grid')}</span>خدمات</button></div>
   ${s.cat == null ? `<label class="sr w">${ic('search')}<input id="sq" placeholder="ابحث عن منتج أو خدمة…" value="${esc(s.q)}"></label><div class="sh"><b>${g === 'games' ? 'شحن الألعاب' : 'بطاقات الهدايا'}</b>${s.cats ? `<span class="mut">${shown.length}</span>` : ''}</div>` : ''}${body}</div>`;
 }
 function sheinView() { return `${tbar('SHEIN')}<div class="bd">${sheinBody()}</div>`; }
@@ -139,13 +139,13 @@ function accView() {
 /* ---------- shell ---------- */
 function paint() {
   if (!S) { $('#nav').innerHTML = ''; $('#app').innerHTML = authView(); return; }
-  const v = { home: homeView, shein: sheinView, wallet: walletView, orders: ordersView, acc: accView }[st.tab];
+  const v = { home: homeView, shein: sheinView, wallet: walletView, orders: ordersView, acc: accView, more: xsView }[st.tab];
   const ae = document.activeElement; const keep = ae?.id; const val = ae?.value; const sel = ae?.selectionStart; $('#app').innerHTML = v();
   const D = ([k, n, i]) => `<button class="dk ${st.tab === k ? 'on' : ''}" data-a="tab" data-k="${k}" aria-label="${n}">${ic(i, 22, st.tab === k ? 2.2 : 1.8)}<b>${n}</b></button>`;
   $('#nav').innerHTML = `<div class="dockw"><div class="dock">${D(['home', 'الرئيسية', 'home'])}${D(['shein', 'SHEIN', 'bag'])}<button class="fab ${st.tab === 'wallet' ? 'on' : ''}" data-a="tab" data-k="wallet" aria-label="المحفظة">${ic('bolt', 26, 2.2)}</button>${D(['orders', 'طلباتي', 'box'])}${D(['acc', 'حسابي', 'user'])}</div></div>`;
   if (keep && $('#' + keep) && val != null && $('#' + keep).type !== 'file') { const el = $('#' + keep); el.value = val; el.focus(); try { if (sel != null) el.setSelectionRange(sel, sel); } catch { /* not a text input */ } }
 }
-function go(k) { st.tab = k; closeM(); paint(); if (k === 'home' && !st.shop.cats) loadCats(); if (k === 'home' || k === 'wallet' || (k === 'acc' && !st.wallet)) loadWallet(); if (k === 'orders') loadOrders(); if (k === 'acc') loadAcc(); }
+function go(k) { st.tab = k; closeM(); paint(); if (k === 'home' && !st.shop.cats) loadCats(); if (k === 'home' || k === 'wallet' || (k === 'acc' && !st.wallet)) loadWallet(); if (k === 'orders') loadOrders(); if (k === 'more') xsLoad(); if (k === 'acc') loadAcc(); }
 
 const H = {
   lang: () => setLang(nextLang()), reload: () => go(st.tab),
@@ -194,6 +194,81 @@ const H = {
   vup: (b) => guard(b, async () => { const f = $('#vf').files[0]; if (!f) return toast('اختر ملفاً', true); await api('/verification', { method: 'POST', raw: await f.arrayBuffer(), type: f.type }); toast('تم الإرسال للمراجعة'); loadAcc(); }),
   notifs: () => guard(null, async () => { const l = await api('/notifications'); modal(`<h3>الإشعارات<button data-a="close">${ic('x')}</button></h3>${l.length ? l.map((n) => `<div class="row"><div class="g"><b>${esc(n.title)}</b>${n.read ? '' : ' <span>•</span>'}<div class="mut"><span>${esc(n.body || '')}</span> · ${fmtDate(n.created_at)}</div></div></div>`).join('') : '<div class="empty">لا توجد إشعارات</div>'}`); api('/notifications', { method: 'POST' }).catch(() => {}); }),
 };
+/* ===== extra services: global products, temporary numbers, rentals ===== */
+const XS = { seg: 'prod', prods: null, cat: null, rent: null, mine: null, rentals: null, q: '', svc: '', country: '', rid: '', days: '', draft: null, err: '', t: null };
+const XS_ST = { waiting: ['بانتظار الكود', 'pg'], code_received: ['وصل الكود', 'ok'], expired: ['منتهي', ''], refunded: ['مسترد', ''], cancelled: ['ملغي', ''] };
+const XS_ASK = { telegram_username: 'اسم مستخدم تيليجرام', quantity: 'الكمية', months: 'عدد الأشهر', steamLogin: 'اسم دخول Steam', invite_url: 'رابط الدعوة (https)', amount: 'المبلغ', currency: 'العملة', region: 'المنطقة' };
+const xsMny = (n) => mny(n, 'sms');
+async function xsLoad(silent) {
+  clearTimeout(XS.t); XS.err = '';
+  try {
+    if (XS.seg === 'prod' && !XS.prods) XS.prods = (await api('/routed/products')).items || [];
+    else if (XS.seg === 'num' && !XS.cat) XS.cat = await api('/sms/catalog');
+    else if (XS.seg === 'rent' && !XS.rent) XS.rent = (await api('/rental/catalog')).items || [];
+    else if (XS.seg === 'mine') [XS.mine, XS.rentals] = await Promise.all([api('/sms/orders'), api('/rental/orders')]);
+  } catch (e) { if (e.error !== 'session_expired') XS.err = errMsg(e); }
+  if (st.tab === 'more') { if (!silent || XS.seg === 'mine') paint(); if (XS.seg === 'mine' && (XS.mine || []).some((r) => r.status === 'waiting')) XS.t = setTimeout(() => { if (st.tab === 'more' && XS.seg === 'mine') xsLoad(true); }, 6000); }
+}
+function xsView() {
+  const seg = segBar([['prod', 'عالمي'], ['num', 'أرقام'], ['rent', 'إيجار'], ['mine', 'أرقامي']], XS.seg, 'xsseg').replace('class="seg"', 'class="seg a2"');
+  return `${tbar('خدمات إضافية', 'tab', 'home')}<div class="bd">${seg}${XS.err ? `<div class="note">${esc(XS.err)}</div>` : ''}${xsBody()}</div>`;
+}
+function xsBody() {
+  const load = '<div class="skg"><i></i><i></i></div>';
+  if (XS.seg === 'prod') return XS.prods == null ? load : XS.prods.length ? XS.prods.map((p) => `<div class="row"><div class="g"><b dir="auto">${esc(p.name)}</b></div><button class="btn s" data-a="xsprod" data-id="${esc(p.id)}">شراء</button></div>`).join('') : '<div class="empty big"><b>لا توجد منتجات عالمية حالياً</b></div>';
+  if (XS.seg === 'num') {
+    if (XS.cat == null) return load; const q = XS.q.trim().toLowerCase(); const list = (XS.cat.services || []).filter((s) => !q || s.name.toLowerCase().includes(q)).slice(0, 12);
+    return `<label class="sr w">${ic('search')}<input id="xsq" placeholder="ابحث عن خدمة (Telegram, WhatsApp…)" value="${esc(XS.q)}" dir="ltr"></label>
+    <div style="display:flex;gap:6px;flex-wrap:wrap;margin:10px 0">${list.map((s) => `<button class="btn s ${XS.svc === s.name ? '' : 'o'}" data-a="xssvc" data-n="${esc(s.name)}" dir="ltr">${esc(s.name)}</button>`).join('') || '<span class="mut">لا توجد نتائج</span>'}</div>
+    <label class="fld"><span>الدولة</span><select id="xsc">${(XS.cat.countries || []).map((c) => `<option value="${esc(c.code)}" ${XS.country === c.code ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}</select></label>
+    <div class="mut" style="margin-bottom:10px">${XS.svc ? `<b dir="ltr">${esc(XS.svc)}</b>` : 'اختر الخدمة أولاً'}</div><button class="btn w" data-a="xsnum" ${XS.svc ? '' : 'disabled'}>عرض السعر</button>`;
+  }
+  if (XS.seg === 'rent') {
+    if (XS.rent == null) return load; if (!XS.rent.length) return '<div class="empty big"><b>غير متاح حالياً</b></div>';
+    const cur = XS.rent.find((r) => String(r.id) === XS.rid) || XS.rent[0];
+    return `<label class="fld"><span>النوع</span><select id="xsr">${XS.rent.map((r) => `<option value="${r.id}" ${r.id === cur.id ? 'selected' : ''}>${esc(r.name)}${r.region ? ' · ' + esc(r.region) : ''}</option>`).join('')}</select></label>
+    <label class="fld"><span>المدة (أيام)</span><select id="xsd">${cur.days.map((d) => `<option value="${d}" ${String(d) === XS.days ? 'selected' : ''}>${d}</option>`).join('')}</select></label><button class="btn w" data-a="xsrent">عرض السعر</button>`;
+  }
+  if (XS.mine == null) return load;
+  const num = (XS.mine || []).map((r) => { const [t, c] = XS_ST[r.status] || [r.status, '']; return `<div class="box"><div style="display:flex;justify-content:space-between;align-items:center;gap:8px"><b dir="ltr">${esc(r.phone)}</b><span class="tag ${c}">${esc(t)}</span></div><div class="mut" dir="auto">${esc(r.service)} · ${esc(r.country)}</div>${r.code ? `<div style="margin-top:8px"><span class="mut">الكود</span><div><b dir="ltr" style="font-size:24px;letter-spacing:2px">${esc(r.code)}</b></div></div>` : ''}${r.status === 'waiting' ? `<button class="btn s o" style="margin-top:8px" data-a="xscancel" data-n="${esc(r.orders?.number)}">إلغاء</button>` : ''}</div>`; }).join('');
+  const rn = (XS.rentals || []).map((r) => `<div class="box"><div style="display:flex;justify-content:space-between;align-items:center;gap:8px"><b dir="ltr">${esc(r.phone || '…')}</b><span class="tag ${r.status === 'active' ? 'ok' : 'pg'}">${r.status === 'active' ? 'نشط' : 'قيد التجهيز'}</span></div><div class="mut">${esc(r.days)} يوم${r.expires_at ? ' · ينتهي ' + fmtDate(r.expires_at) : ''}</div><button class="btn s" style="margin-top:8px" data-a="xsmsg" data-n="${esc(r.orders?.number)}">الرسائل</button></div>`).join('');
+  return num || rn ? num + (rn ? `<div class="sh"><b>إيجار الأرقام</b></div>${rn}` : '') : '<div class="empty big"><b>لا توجد أرقام بعد</b></div>';
+}
+const xsVals = () => Object.fromEntries([...document.querySelectorAll('.xsf')].map((el) => [el.dataset.k, el.value.trim()]));
+const xsReq = (d) => { const v = d.vals || {}; const i = {}; for (const k of d.ask) if (v[k] !== '' && v[k] != null) i[k] = ['quantity', 'months'].includes(k) ? Number(v[k]) : v[k]; return d.type === 'prod' ? { product_id: d.id, input: i } : d.body; };
+function xsModal() {
+  const d = XS.draft; const v = d.vals || {};
+  modal(`<i class="grab"></i><div class="bh2"><div class="g"><h3 dir="auto">${esc(d.title)}</h3></div><button class="bk" data-a="close" aria-label="إغلاق">${ic('x')}</button></div>
+  ${d.ask.map((k) => `<label class="fld"><span>${XS_ASK[k] || esc(k)}</span><input class="xsf" data-k="${esc(k)}" value="${esc(v[k] || '')}" ${['quantity', 'months', 'amount'].includes(k) ? 'inputmode="numeric"' : ''} dir="ltr" maxlength="200" autocomplete="off"></label>`).join('')}
+  <div class="sum"><div><small>السعر</small><h4>${d.price != null ? xsMny(d.price) : '—'}</h4></div><div class="rem"><small>رصيد محفظتك</small><b>${st.wallet ? mW(st.wallet.balance) : '—'}</b></div></div>
+  <div class="mut" style="margin-bottom:10px">يُخصم من رصيد محفظتك. السعر النهائي يؤكده الخادم.</div>
+  <button class="cta" data-a="${d.price == null ? 'xsquote' : 'xsgo'}">${ic('bolt', 20, 2.2)} ${d.price == null ? 'عرض السعر' : 'تأكيد الشراء'}</button>`);
+}
+async function xsQuote() { const d = XS.draft; d.vals = { ...d.vals, ...xsVals() }; const r = await api(d.q, { method: 'POST', body: xsReq(d) }); if (r.available === false) { d.price = null; xsModal(); throw { error: 'product_unavailable' }; } d.price = r.price_usd; xsModal(); }
+const xsOpen = (d, auto) => { XS.draft = { vals: {}, price: null, key: uuid(), ...d }; xsModal(); if (auto) guard(null, xsQuote); };
+Object.assign(H, {
+  xsseg: (b) => { XS.seg = b.dataset.k; XS.err = ''; paint(); xsLoad(); },
+  xssvc: (b) => { XS.svc = b.dataset.n; paint(); },
+  xsprod: (b) => { const p = (XS.prods || []).find((x) => x.id === b.dataset.id); if (p) xsOpen({ type: 'prod', id: p.id, title: p.name, ask: p.ask || [], q: '/routed/quote', o: '/routed/order' }, !(p.ask || []).length); },
+  xsnum: () => { const c = $('#xsc')?.value || XS.country || (XS.cat?.countries || [])[0]?.code; XS.country = c; xsOpen({ type: 'sms', title: `${XS.svc} · ${(XS.cat.countries || []).find((x) => x.code === c)?.name || c}`, ask: [], body: { country: c, service: XS.svc }, q: '/sms/quote', o: '/sms/order' }, true); },
+  xsrent: () => { const r = XS.rent.find((x) => String(x.id) === ($('#xsr')?.value || XS.rid)) || XS.rent[0]; const days = Number($('#xsd')?.value || XS.days || r.days[0]); xsOpen({ type: 'rent', title: `${r.name} · ${days}`, ask: [], body: { id: r.id, days }, q: '/rental/quote', o: '/rental/order' }, true); },
+  xsquote: (b) => guard(b, xsQuote),
+  xsgo: (b) => guard(b, async () => {
+    const d = XS.draft; d.vals = { ...d.vals, ...xsVals() };
+    try {
+      const r = await api(d.o, { method: 'POST', body: { ...xsReq(d), expected_price_usd: d.price, idempotency_key: d.key } });
+      closeM(); XS.draft = null; toast(r.status === 'already_processing' ? tt('الطلب قيد المعالجة') : tt('تم إرسال الطلب')); XS.seg = 'mine'; XS.mine = null; loadWallet(); paint(); xsLoad();
+    } catch (e) {
+      if (!['network', 'timeout'].includes(e.error)) d.key = uuid(); // a definite failure was refunded: a retry must be a NEW purchase; an unknown one keeps the key so it can never double-buy
+      if (e.error === 'price_changed') { try { await xsQuote(); } catch { /* shown below */ } }
+      throw e;
+    }
+  }),
+  xscancel: (b) => { if (confirm(tt('إلغاء الطلب؟'))) guard(b, async () => { await api('/sms/cancel', { method: 'POST', body: { number: b.dataset.n } }); toast(tt('تم')); loadWallet(); xsLoad(); }); },
+  xsmsg: (b) => guard(b, async () => { const r = await api('/rental/messages?number=' + encodeURIComponent(b.dataset.n)); modal(`<i class="grab"></i><div class="bh2"><div class="g"><h3 dir="ltr">${esc(r.phone || '')}</h3></div><button class="bk" data-a="close" aria-label="إغلاق">${ic('x')}</button></div>${(r.messages || []).length ? r.messages.map((m) => `<div class="box"><div dir="auto">${esc(m.body)}</div><div class="mut">${m.received_at ? fmtDate(m.received_at) : ''}</div></div>`).join('') : '<div class="empty">لا توجد رسائل بعد</div>'}`); }),
+});
+document.addEventListener('input', (e) => { if (e.target.id === 'xsq') { XS.q = e.target.value; paint(); } });
+document.addEventListener('change', (e) => { const i = e.target.id; if (i === 'xsc') XS.country = e.target.value; else if (i === 'xsr') { XS.rid = e.target.value; XS.days = ''; paint(); } else if (i === 'xsd') XS.days = e.target.value; });
 document.addEventListener('error', (e) => { const i = e.target; if (i.tagName === 'IMG' && i.classList.contains('th')) { const d = document.createElement('div'); d.className = 'th fallback'; d.style.cssText = i.style.cssText; d.textContent = (i.dataset.n || '?').trim().charAt(0).toUpperCase(); i.replaceWith(d); } }, true);
 document.addEventListener('lamha:lang', () => { closeM(); paint(); });
 document.addEventListener('lamha:expired', () => { st.me = null; st.wallet = null; st.orders = null; closeM(); paint(); toast(tt('انتهت الجلسة، سجّل الدخول من جديد'), true); });

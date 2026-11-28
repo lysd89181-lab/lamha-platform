@@ -3,6 +3,7 @@ export interface Env {
   SUPABASE_URL: string; SUPABASE_PUBLISHABLE_KEY: string; SUPABASE_SECRET_KEY: string;
   EZONE_PAY_API_KEY: string; EZONE_PAY_WEBHOOK_SECRET: string; RESELLCODES_API_KEY: string; RESELLCODES_FIELD_MAP?: string; ALLOWED_ORIGINS?: string;
   EZONE_BASE_URL: string; RESELLCODES_BASE_URL: string;
+  BULKEPIN_API_KEY?: string; BULKEPIN_BASE_URL?: string; BULKEPIN_FIELD_MAP?: string; SMSPOOL_API_KEY?: string; SMSPOOL_BASE_URL?: string; SMSPOOL_WEBHOOK_SECRET?: string;
   ASSETS?: { fetch(r: Request): Promise<Response> };
 }
 export type User = { id: string; email: string; confirmed: boolean };

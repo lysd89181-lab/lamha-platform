@@ -16,6 +16,8 @@ run_worker_first = ["/api/*"]
 [vars]
 EZONE_BASE_URL = "https://test.ezonepay.ly"
 RESELLCODES_BASE_URL = "https://resell.codes/api/v1"
+BULKEPIN_BASE_URL = "https://bulkepin.com/api/public/v1"
+SMSPOOL_BASE_URL = "https://api.smspool.net"
 ALLOWED_ORIGINS = "https://lysd89181-lab.github.io,https://lamha.ly,https://www.lamha.ly"
 
 [triggers]

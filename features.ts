@@ -71,9 +71,14 @@ export async function applyOutcome(e: Env, orderId: string, userId: string, prov
   return "refunded";
 }
 
+// Other providers register their own status syncer here (index.ts wires bulkepin); keeps features.ts free of circular imports.
+const SYNCERS: Record<string, (e: Env, o: any, f: typeof fetch) => Promise<string>> = {};
+export const registerSyncer = (provider: string, fn: (e: Env, o: any, f: typeof fetch) => Promise<string>) => { SYNCERS[provider] = fn; };
 export async function syncOrder(e: Env, orderId: string, f: typeof fetch = fetch) {
   const [o] = await sb<any[]>(e, `orders?id=eq.${orderId}&select=id,user_id,status,provider_order_ref`);
   if (!o || o.status !== "processing" || !o.provider_order_ref) return "skip";
+  const [po] = await sb<any[]>(e, `provider_orders?order_id=eq.${orderId}&select=provider&limit=1`).catch(() => []);
+  if (po?.provider && po.provider !== "resellcodes" && SYNCERS[po.provider]) return SYNCERS[po.provider](e, o, f); // never ask ReSellCodes about another provider's order number
   const res = await rscFetch(e, `/orders/${encodeURIComponent(o.provider_order_ref)}`, {}, f);
   return applyOutcome(e, o.id, o.user_id, res);
 }
@@ -89,7 +94,7 @@ export async function orderCodes(e: Env, u: User, number: string) {
   if (!/^\d+$/.test(number)) throw new HttpError(400, "bad_number");
   const [o] = await sb<any[]>(e, `orders?number=eq.${number}&user_id=eq.${u.id}&status=eq.completed&select=id`);
   if (!o) throw new HttpError(404, "not_found");
-  const [p] = await sb<any[]>(e, `provider_orders?order_id=eq.${o.id}&provider=eq.resellcodes&select=delivered_codes`);
+  const [p] = await sb<any[]>(e, `provider_orders?order_id=eq.${o.id}&delivered_codes=not.is.null&select=delivered_codes&limit=1`);
   return json({ codes: p?.delivered_codes ? JSON.parse(p.delivered_codes) : null });
 }
 
