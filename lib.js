@@ -108,7 +108,7 @@ async function api(path, { method = 'GET', body, raw, type } = {}) {
   const d = await r.json().catch(() => ({}));
   if (!r.ok) {
     if (r.status === 401 && S) { setSession(null); document.dispatchEvent(new Event('lamha:expired')); throw { status: 401, error: 'session_expired' }; }
-    throw { status: r.status, error: d.error || 'server_error' };
+    throw { status: r.status, error: d.error || 'server_error', ...(d.detail ? { debugDetail: (ERR[d.error || 'server_error'] || 'خطأ في الخادم') + ' — ' + String(d.detail).slice(0, 300) } : {}) };
   }
   return d;
 }

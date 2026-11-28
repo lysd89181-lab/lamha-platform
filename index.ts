@@ -235,7 +235,15 @@ async function handle(req: Request, e: Env): Promise<Response> {
       }
       return json({ id: u.id, email: u.email, confirmed: u.confirmed, profile, staff, ...(staffError ? { staff_error: staffError } : {}) });
     }
-    if (path.startsWith("admin/")) { const y = await CS.adminUnified(e, u, req, path) ?? await R.adminRouted(e, u, req, path); if (y) return y; const x = await F.adminExtra(e, u, req, path); if (x) return x; return await admin(e, u, req, path); }
+    if (path.startsWith("admin/")) {
+      try { const y = await CS.adminUnified(e, u, req, path) ?? await R.adminRouted(e, u, req, path); if (y) return y; const x = await F.adminExtra(e, u, req, path); if (x) return x; return await admin(e, u, req, path); }
+      catch (x) { // database error on an admin route: customers still get the generic message, STAFF also get the real cause so a broken table/column can be fixed without guessing
+        if (x instanceof HttpError && x.message.startsWith("db:")) { console.error("admin db error", path, x.message);
+          const staff = await sb<any[]>(e, `user_roles?user_id=eq.${u.id}&select=role`).then(r => r.length > 0).catch(() => false);
+          if (staff) return json({ error: "server_error", detail: x.message.slice(3, 300) }, x.status); }
+        throw x;
+      }
+    }
     throw new HttpError(404, "not_found");
   } catch (x) {
     if (x instanceof HttpError) return json({ error: x.message.startsWith("db:") ? "server_error" : x.message }, x.status);
