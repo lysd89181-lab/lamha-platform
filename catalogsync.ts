@@ -134,7 +134,8 @@ export async function publishProduct(e: Env, u: User, b: any) {
   const all: Record<string, ProductMap> = ((await sb<any[]>(e, "app_settings?key=eq.product_map&select=value"))[0]?.value) ?? {};
   if (all[id] && !b?.update) throw new HttpError(409, "id_exists");
   all[id] = { name, service, mode: "auto", offers, enabled: b?.enabled !== false, catalog: true, ...(fields ? { fields } : {}) };
-  await sb(e, "pricing_rules?on_conflict=scope,scope_key", { method: "POST", prefer: "resolution=merge-duplicates", body: JSON.stringify([{ scope: "product", scope_key: `routed:${id}`, percent: Number(percent), fixed_usd: Number(fixed) }]) });
+  // By default, unified products inherit the global margin. An explicit per-product override is opt-in.
+  if (b?.use_global !== true) await sb(e, "pricing_rules?on_conflict=scope,scope_key", { method: "POST", prefer: "resolution=merge-duplicates", body: JSON.stringify([{ scope: "product", scope_key: `routed:${id}`, percent: Number(percent), fixed_usd: Number(fixed) }]) });
   await sb(e, "app_settings?on_conflict=key", { method: "POST", prefer: "resolution=merge-duplicates", body: JSON.stringify({ key: "product_map", value: all }) });
   await audit(e, u.id, "unified.publish", id, { providers: offers.map(o => o.provider), percent, fixed_usd: fixed }); return json({ ok: true, id });
 }
@@ -148,8 +149,8 @@ export async function adminUnified(e: Env, u: User, req: Request, path: string, 
     const synced = await sb<any[]>(e, "provider_offers?select=provider,kind,group_id,synced_at&limit=5000"); const have = new Map(synced.map(r => [`${r.provider}|${r.kind}|${r.group_id}`, r.synced_at]));
     if (provider === "resellcodes") {
       if (!(RSC_SERVICES as readonly string[]).includes(kind)) throw new HttpError(400, "bad_kind");
-      const rows = await sb<any[]>(e, `shop_categories?service=eq.${kind}${q ? `&name=ilike.*${encodeURIComponent(q)}*` : ""}&select=category_id,name&order=name.asc&limit=60`);
-      return json({ groups: rows.map(r => ({ id: r.category_id, name: r.name, synced_at: have.get(`resellcodes|${kind}|${r.category_id}`) ?? null })) });
+      const rows = await sb<any[]>(e, `shop_categories?service=eq.${kind}${q ? `&name=ilike.*${encodeURIComponent(q)}*` : ""}&select=category_id,name,parent_id&order=name.asc&limit=60`);
+      return json({ groups: rows.map(r => ({ id: r.category_id, name: r.name, parent_id: r.parent_id ?? null, synced_at: have.get(`resellcodes|${kind}|${r.category_id}`) ?? null })) });
     }
     if (provider === "bulkepin") return json({ groups: (await bulkGroups(e, kind, q, f)).map(g => ({ ...g, synced_at: have.get(`bulkepin|${kind}|${g.id}`) ?? null })) });
     throw new HttpError(400, "bad_provider");

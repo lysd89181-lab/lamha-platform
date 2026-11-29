@@ -1,5 +1,5 @@
 import { test } from "node:test"; import assert from "node:assert/strict";
-import { verifySignature, safeEq } from "../worker/index.ts";
+import { verifySignature, safeEq } from "./index.ts";
 const sig = async (s: string, b: string) => { const k = await crypto.subtle.importKey("raw", new TextEncoder().encode(s), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
   return btoa([...new Uint8Array(await crypto.subtle.sign("HMAC", k, new TextEncoder().encode(b)))].reduce((a, x) => a + String.fromCharCode(x), "")); };
 test("valid signature accepted", async () => assert.equal(await verifySignature("s3", '{"a":1}', await sig("s3", '{"a":1}')), true));

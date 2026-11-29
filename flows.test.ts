@@ -1,5 +1,5 @@
 import { test, beforeEach } from "node:test"; import assert from "node:assert/strict";
-import { clearRscCache } from "../worker/rsc.ts"; import worker, { parseUsd } from "../worker/index.ts"; import { placeProviderOrder, pollProcessing } from "../worker/features.ts";
+import { clearRscCache } from "./rsc.ts"; import worker, { parseUsd } from "./index.ts"; import { placeProviderOrder, pollProcessing } from "./features.ts";
 const E: any = { SUPABASE_URL: "https://sb.test", SUPABASE_PUBLISHABLE_KEY: "pub", SUPABASE_SECRET_KEY: "sec", EZONE_PAY_WEBHOOK_SECRET: "whsec", RESELLCODES_API_KEY: "k", RESELLCODES_BASE_URL: "https://rsc.test/api/v1",
   RESELLCODES_FIELD_MAP: JSON.stringify({ gift_cards: { list: "data", id: "id", price: "price", order_number: "number" } }) };
 const U: any = { id: "00000000-0000-0000-0000-000000000001", email: "a@b.c", confirmed: true };
@@ -66,19 +66,19 @@ test("anonymous requests to protected routes are rejected", async () => { assert
 const MAP = { gift_cards: { list: "data", id: "id", price: "price", order_number: "number", name: "title", cat: { id: "id", name: "name" } } };
 const REAL_CATS = { object: "list", total: 608, data: [{ category_id: "acash_my", name: "A-Cash (MY)", image: "/api/media/game-key-covers/a17b.webp" }, { category_id: "x", name: "Evil", image: "https://evil.test/a.png" }] };
 test("shop categories parse the REAL ReSellCodes sample with no extra config", async () => {
-  const { shopCategories } = await import("../worker/features.ts");
+  const { shopCategories } = await import("./features.ts");
   (globalThis as any).fetch = async (u: string) => u.includes("/services?") ? j([{ enabled: true }]) : j(REAL_CATS);
   const out: any = await (await shopCategories({ ...E, RESELLCODES_FIELD_MAP: "" }, new URL("https://l/api/shop/categories?service=gift_cards"))).json();
   assert.equal(out.total, 608); assert.deepEqual(out.items[0], { id: "acash_my", name: "A-Cash (MY)", image: "https://resell.codes/api/media/game-key-covers/a17b.webp" });
   assert.equal(out.items[1].image, null); // non-documented image hosts are never rendered
 });
 test("game_keys offers stay closed (no real sample yet)", async () => {
-  const { shopOffers } = await import("../worker/features.ts");
+  const { shopOffers } = await import("./features.ts");
   (globalThis as any).fetch = async (u: string) => u.includes("/services?") ? j([{ enabled: true }]) : j({});
   await assert.rejects(shopOffers({ ...E, RESELLCODES_FIELD_MAP: "" }, new URL("https://l/api/shop/offers?service=game_keys&id=x")), (e: any) => e.status === 501);
 });
 test("shop offers hide cost and apply sell_price", async () => {
-  const { shopOffers } = await import("../worker/features.ts");
+  const { shopOffers } = await import("./features.ts");
   (globalThis as any).fetch = async (u: string) => u.includes("/services?") ? j([{ enabled: true }]) : u.includes("rpc/sell_price") ? j(11.5) : j({ data: [{ id: "c1", price: "10.0000", title: "Roblox 100" }] });
   const out: any = await (await shopOffers({ ...E, RESELLCODES_FIELD_MAP: JSON.stringify(MAP) }, new URL("https://l/api/shop/offers?service=gift_cards&id=cat"))).json();
   assert.deepEqual(out, { offers: [{ id: "c1", name: "Roblox 100", price_usd: 11.5, stock: null, min: 1, max: 100, available: true }], fields: [], empty: false });
@@ -112,7 +112,7 @@ test("top-up: sub-cent amounts rejected", async () => { topupMock({ full_name: "
 // ---- REAL order object from GET /orders ----
 const REAL_ORDER = { object: "order", number: 21533, type: "gift_card", channel: "panel", status: "completed", charged_usd: "0.9109", status_reason: null, fail_code: null, category_id: "pubg_mobile", card_id: "60_uc", card_name: "60 UC", quantity: 1, codes: ["mdHHnbw42N2231geE1"] };
 test("real completed order: codes delivered and real provider charge recorded as cost", async () => {
-  const { applyOutcome } = await import("../worker/features.ts");
+  const { applyOutcome } = await import("./features.ts");
   (globalThis as any).fetch = async (u: string, i: any = {}) => { calls.push({ url: u, method: i.method || "GET", body: i.body ? JSON.parse(i.body) : null }); return u.includes("status=eq.processing") ? j([{ id: "o" }]) : j([]); };
   assert.equal(await applyOutcome(E, "o1", "u1", REAL_ORDER), "completed");
   assert.ok(calls.some(c => c.url.includes("orders?id=eq.o1") && c.body?.cost_usd === 0.9109));
@@ -143,7 +143,7 @@ test("top-up: provider says refund(price_changed) -> wallet refunded once with t
   assert.equal(n("refund_order"), 1); assert.match(calls.find(c => c.url.includes("rpc/refund_order"))!.body.p_reason, /price_changed/);
 });
 test("shop offers: top-up fields returned for the form; empty category is a normal answer", async () => {
-  const { shopOffers } = await import("../worker/features.ts"); const base = (globalThis as any).fetch;
+  const { shopOffers } = await import("./features.ts"); const base = (globalThis as any).fetch;
   (globalThis as any).fetch = async (u: string) => u.includes("/services?") ? j([{ enabled: true }]) : u.includes("rpc/sell_price") ? j("1.2000") : j(OFFERS);
   const out: any = await (await shopOffers(TENV, new URL("https://l/api/shop/offers?service=top_ups&id=arena_breakout"))).json();
   assert.deepEqual(out.fields, [{ key: "player_id", label: "Player ID", required: true }]); assert.equal(out.offers[0].price_usd, 1.2); assert.equal("cost" in out.offers[0], false);
@@ -153,13 +153,13 @@ test("shop offers: top-up fields returned for the form; empty category is a norm
 });
 
 test("real itunes gift-card offers render with no config; cost never exposed", async () => {
-  const { shopOffers } = await import("../worker/features.ts");
+  const { shopOffers } = await import("./features.ts");
   (globalThis as any).fetch = async (u: string) => u.includes("/services?") ? j([{ enabled: true }]) : u.includes("rpc/sell_price") ? j("2.2100") : j({ object: "gift_card_offers", offers: [{ card_id: "2_usd", name: "2 USD", price_usd: "2.0097", stock: 414, min_quantity: 1, max_quantity: 100 }] });
   const out: any = await (await shopOffers(TENV, new URL("https://l/api/shop/offers?service=gift_cards&id=app_store_itunes_us"))).json();
   assert.deepEqual(out.offers[0], { id: "2_usd", name: "2 USD", price_usd: 2.21, stock: 414, min: 1, max: 100, available: true }); assert.equal(JSON.stringify(out).includes("2.0097"), false);
 });
 test("provider status 'failed' still refunds the customer but flags the provider order for a ticket", async () => {
-  const { applyOutcome } = await import("../worker/features.ts");
+  const { applyOutcome } = await import("./features.ts");
   (globalThis as any).fetch = async (u: string, i: any = {}) => { calls.push({ url: u, method: i.method || "GET", body: i.body ? JSON.parse(i.body) : null }); return u.includes("rpc/") ? j("refunded") : j([]); };
   await applyOutcome(E, "o1", "u1", { status: "failed", fail_code: "stock_short" }); assert.equal(n("refund_order"), 1);
   assert.equal(calls.find(c => c.url.includes("provider_orders"))!.body.status, "failed_check_refund");
@@ -168,7 +168,7 @@ test("provider status 'failed' still refunds the customer but flags the provider
 
 // ---- admin: assisted matching of unknown-outcome orders ----
 test("candidates: only same price/type/window and not already linked are offered; admin must pick", async () => {
-  const { adminExtra } = await import("../worker/features.ts"); const now = new Date().toISOString();
+  const { adminExtra } = await import("./features.ts"); const now = new Date().toISOString();
   (globalThis as any).fetch = async (u: string) => u.includes("user_roles") ? j([{ role: "super_admin", permissions: [] }]) : u.includes("orders?id=eq.") ? j([{ id: "11111111-1111-1111-1111-111111111111", service: "top_ups", status: "processing", cost_usd: 0.8007, provider_order_ref: null, created_at: now }])
     : u.includes("provider_orders?provider") ? j([{ external_ref: "5" }]) : u.includes("rsc.test") ? j({ data: [
       { number: 7, type: "game_topup", status: "processing", charged_usd: "0.8007", created_at: now, offer_name: "66 Bonds" }, { number: 5, type: "game_topup", status: "completed", charged_usd: "0.8007", created_at: now },
@@ -197,7 +197,7 @@ test("/api/config exposes only the public URL and publishable key, and is cachea
   assert.deepEqual(Object.keys(d).sort(), ["publishable_key", "supabase_url"]); assert.equal(JSON.stringify(d).includes("sec"), false); assert.match(r.headers.get("cache-control")!, /max-age/);
 });
 test("admin stats is ONE SQL aggregate (no row dumps) and needs the orders permission", async () => {
-  const { adminExtra } = await import("../worker/features.ts"); const seen: string[] = [];
+  const { adminExtra } = await import("./features.ts"); const seen: string[] = [];
   (globalThis as any).fetch = async (u: string) => { seen.push(u); return u.includes("user_roles") ? j([{ role: "admin", permissions: ["orders"] }]) : j({ customers: 3 }); };
   const r: any = await (await adminExtra(E, U, new Request("https://l/x"), "admin/stats"))!.json(); assert.equal(r.customers, 3);
   assert.ok(seen.some(x => x.includes("rpc/admin_stats"))); assert.equal(seen.some(x => /orders\?select|profiles\?select/.test(x)), false);

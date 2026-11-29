@@ -1,1 +1,5 @@
-{ "compilerOptions": { "target": "ES2022", "module": "ES2022", "moduleResolution": "bundler", "lib": ["ES2022", "DOM"], "strict": true, "noEmit": true, "skipLibCheck": true, "allowImportingTsExtensions": true }, "include": ["worker/*.ts"] }
+{
+  "compilerOptions": { "target": "ES2022", "module": "ES2022", "moduleResolution": "bundler", "lib": ["ES2022", "DOM"], "strict": true, "noEmit": true, "skipLibCheck": true, "allowImportingTsExtensions": true },
+  "include": ["*.ts"],
+  "exclude": ["*.test.ts"]
+}

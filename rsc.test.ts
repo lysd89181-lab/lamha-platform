@@ -1,5 +1,5 @@
 import { test } from "node:test"; import assert from "node:assert/strict";
-import { rscFetch, rscPaginate, orderRequest, classifyOrder, fieldMap, pickOffer, parseUsd4, fieldDefs, validateFields, RscError } from "../worker/rsc.ts";
+import { rscFetch, rscPaginate, orderRequest, classifyOrder, fieldMap, pickOffer, parseUsd4, fieldDefs, validateFields, RscError } from "./rsc.ts";
 const env = { RESELLCODES_API_KEY: "rsc_live_test", RESELLCODES_BASE_URL: "https://x/api/v1" };
 const res = (status: number, body: unknown, h: Record<string, string> = {}) => new Response(JSON.stringify(body), { status, headers: h });
 test("sends Bearer auth", async () => { let auth = ""; await rscFetch(env, "/me", {}, (async (_u: any, i: any) => { auth = i.headers.authorization; return res(200, {}); }) as any); assert.equal(auth, "Bearer rsc_live_test"); });
@@ -48,7 +48,7 @@ test("REAL top-up fields objects {key,label,type} are understood with no config"
   const j = { fields: [{ key: "player_id", label: "Player ID", type: "text" }], offers: [] }; assert.deepEqual(fieldDefs(j, fieldMap(env, "top_ups")), [{ key: "player_id", label: "Player ID", required: true }]);
 });
 test("catalog cache: second read within TTL does not hit the provider (30 req/min limit)", async () => {
-  const { rscCached, clearRscCache } = await import("../worker/rsc.ts"); clearRscCache(); let n = 0; const f = (async () => { n++; return res(200, { data: [] }); }) as any;
+  const { rscCached, clearRscCache } = await import("./rsc.ts"); clearRscCache(); let n = 0; const f = (async () => { n++; return res(200, { data: [] }); }) as any;
   await rscCached(env, "/top-ups/categories", { q: "a" }, 60000, f); await rscCached(env, "/top-ups/categories", { q: "a" }, 60000, f); await rscCached(env, "/top-ups/categories", { q: "b" }, 60000, f); assert.equal(n, 2);
 });
 test("provider money strings: exact 4-decimal parsing, junk rejected", () => {

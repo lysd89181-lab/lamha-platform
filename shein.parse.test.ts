@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { parseInput, landingUrl, msiteHost, siteOrder, normalize, currencyOf } from '../worker/shein.ts';
+import { parseInput, landingUrl, msiteHost, siteOrder, normalize, currencyOf } from './shein.ts';
 
 const ONELINK = 'https://onelink.shein.com/51/61eku2d3x8hy?shc=2_R89Ygq23brP';
 const DEEPLINK =

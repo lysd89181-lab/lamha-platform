@@ -1,5 +1,5 @@
 import { test } from "node:test"; import assert from "node:assert/strict";
-import { normalize, cartView, selectItems } from "../worker/shein.ts";
+import { normalize, cartView, selectItems } from "./shein.ts";
 const info = { normalProducts: [
   { goods_id: "1", goods_name: "Dress", sku_code: "s1", goods_img: "//i/1.jpg", stock: "5", salePrice: { amount: "5.70", amountWithSymbol: "$5.70", usdAmount: "5.70" }, retailPrice: { amount: "7.60", amountWithSymbol: "$7.60", usdAmount: "7.60" }, unit_discount: "25" },
   { goods_id: "3", goods_name: "NoUsd", sku_code: "s3", salePrice: { amount: "63.05", amountWithSymbol: "$MXN63.05" } }],

@@ -1,4 +1,4 @@
-const A = { me: null, tab: 'stats', data: null, err: '' };
+const A = { me: null, tab: 'stats', data: null, err: '', drawer: false };
 const PC = { service: 'all', q: '', f: '', show: 40, catId: '', offSrv: '', cats: [], stats: [], offers: [], rules: [], loading: false, err: '', shop: { service: 'top_ups', items: [], f: '', show: 60, loading: false, msg: '' } };
 const TABS = [
   ['stats', 'الإحصائيات', 'orders'],
@@ -124,6 +124,19 @@ function body() {
   return table(d);
 }
 
+const NAV_GROUPS = [
+  ['الرئيسية', ['stats']], ['إدارة الطلبات', ['orders', 'provider_orders']],
+  ['الكتالوج والخدمات', ['pv_catalog', 'provider_catalog', 'pv_routing', 'services', 'pricing']],
+  ['المزودون والتكاملات', ['pv_providers', 'pv_hooks']],
+  ['العملاء والدعم', ['customers', 'verifications', 'tickets']],
+  ['المالية', ['payments', 'transactions']], ['الإدارة والإعدادات', ['settings', 'staff', 'audit']]
+];
+function adminNav() {
+  return NAV_GROUPS.map(([group, keys]) => {
+    const items = TABS.filter(([k, , perm]) => keys.includes(k) && can(perm));
+    return items.length ? `<section class="adm-nav-group"><div class="adm-nav-title">${group}</div>${items.map(([k, n]) => `<button class="adm-nav-item ${A.tab === k ? 'active' : ''}" data-a="tab" data-k="${k}"><span class="adm-nav-dot"></span><span>${n}</span></button>`).join('')}</section>` : '';
+  }).join('');
+}
 function paint() {
   const el = $('#app');
   if (!el) return;
@@ -133,7 +146,11 @@ function paint() {
     el.innerHTML = `<div class="pg"><div class="note">هذا الحساب ليس من فريق الإدارة.</div><button class="btn o" data-a="out">خروج</button></div>`;
     return;
   }
-  el.innerHTML = `<div class="hd"><button data-a="out">خروج</button><img src="logo.png" alt="LAMHA" data-notr="1">${langBtn()}</div><div class="pg"><div class="tabs">${TABS.filter(([, , p]) => can(p)).map(([k, n]) => `<button class="${A.tab === k ? 'on' : ''}" data-a="tab" data-k="${k}">${n}</button>`).join('')}</div>${body()}</div>`;
+  const current = TABS.find(x => x[0] === A.tab)?.[1] || 'لوحة الإدارة';
+  el.innerHTML = `<header class="adm-top"><div class="adm-brand"><button class="adm-menu" data-a="drawer" aria-label="فتح القائمة">☰</button><img src="logo.png" alt="LAMHA" data-notr="1"><span>لوحة الإدارة</span></div><div class="adm-top-actions">${langBtn()}<button class="adm-logout" data-a="out">خروج</button></div></header>
+    <div class="adm-layout"><aside class="adm-sidebar"><div class="adm-side-head"><b>LAMHA</b><small>إدارة المنصة</small></div><nav>${adminNav()}</nav></aside>
+    <div class="adm-backdrop ${A.drawer ? 'show' : ''}" data-a="drawer"></div><aside class="adm-drawer ${A.drawer ? 'open' : ''}"><div class="adm-side-head"><b>LAMHA</b><button data-a="drawer" aria-label="إغلاق">✕</button></div><nav>${adminNav()}</nav></aside>
+    <main class="adm-main"><div class="adm-page-head"><div><div class="adm-eyebrow">LAMHA / ADMIN</div><h1>${current}</h1></div><span class="adm-live"><i></i> لوحة الإدارة</span></div><div class="adm-content">${body()}</div></main></div>`;
 }
 
 async function load() {
@@ -231,27 +248,27 @@ const PVH = {
 /* ===== unified catalog wizard: sync -> pick -> margin -> publish ===== */
 const PVC_KINDS = { resellcodes: ['gift_cards', 'top_ups', 'game_keys'], bulkepin: ['giftcards', 'topups', 'gamekeys'] };
 const PVC_TPL = [['telegram-stars', 'Telegram Stars'], ['telegram-premium', 'Telegram Premium'], ['steam-topup', 'Steam Top-up']];
-const PVC = { prov: 'resellcodes', kind: 'gift_cards', q: '', groups: null, oq: '', op: '', offers: null, sugg: [], rate: 0, sel: new Set(), form: null, prev: null, prods: null };
+const PVC = { prov: 'bulkepin', kind: 'giftcards', q: '', groups: null, oq: '', op: '', offers: null, sugg: [], rate: 0, globalRule: { percent: 0, fixed_usd: 0 }, sel: new Set(), form: null, prev: null, prods: null };
 const pvcKey = (o) => [o.provider, o.kind, o.group_id, o.ext_id].join('|');
 const pvcRef = (k) => { const [provider, kind, group_id, ext_id] = k.split('|'); return { provider, kind, group_id, ext_id }; };
 const pvcMoney = (usd, lyd) => `$${esc(usd)}${lyd != null ? ` · ${esc(lyd)} د.ل` : ''}`;
-async function pvcLoadAll() { const [p, o] = await Promise.all([api('/admin/unified/products'), api('/admin/unified/offers?' + new URLSearchParams({ q: PVC.oq, provider: PVC.op }))]); PVC.prods = p.items; PVC.rate = p.rate; PVC.offers = o.offers; PVC.sugg = o.suggestions; }
+async function pvcLoadAll() { const [p, o, rules] = await Promise.all([api('/admin/unified/products'), api('/admin/unified/offers?' + new URLSearchParams({ q: PVC.oq, provider: PVC.op })), api('/admin/list/pricing')]); PVC.prods = p.items; PVC.rate = p.rate; PVC.offers = o.offers; PVC.sugg = o.suggestions; PVC.globalRule = (rules || []).find(r => r.scope === 'global' && !(r.scope_key || '')) || { percent: 0, fixed_usd: 0 }; }
 function pvcView() {
   if (!PVC.prods) return '<div class="empty">جارٍ التحميل…</div>';
   const g = PVC.groups;
-  const s1 = `<div class="box"><div class="sec" style="margin-top:0">١) مزامنة الكتالوج</div>
+  const s1 = `<div class="box"><div class="sec" style="margin-top:0">١) اختر المزود والقسم لجلب الكتالوج</div><div class="mut" style="margin-bottom:10px">يتم عرض الأقسام التي يوفرها API الخاص بالمزود. إذا كان المزود لا يوفر أقساماً فرعية فلن نخترع مستويات غير موجودة.</div>
     <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:end"><label class="fld" style="margin:0;flex:1;min-width:120px"><span>المزود</span><select id="pvc_prov">${Object.keys(PVC_KINDS).map((k) => `<option value="${k}" ${PVC.prov === k ? 'selected' : ''}>${PV_LBL[k]}</option>`).join('')}</select></label>
     <label class="fld" style="margin:0;flex:1;min-width:120px"><span>النوع</span><select id="pvc_kind">${PVC_KINDS[PVC.prov].map((k) => `<option ${PVC.kind === k ? 'selected' : ''}>${k}</option>`).join('')}</select></label>
     <label class="fld" style="margin:0;flex:2;min-width:150px"><span>ابحث (Apple, PUBG…)</span><input id="pvc_q" value="${esc(PVC.q)}" dir="ltr"></label><button class="btn" data-a="pvc_search">بحث</button></div>
-    ${g ? (g.length ? g.map((x) => `<div class="row"><div class="g"><b dir="auto">${esc(x.name)}</b><div class="mut">${x.synced_at ? 'آخر مزامنة ' + fmtDate(x.synced_at) : 'لم تُجلب عروضه بعد'}</div></div><button class="btn s" data-a="pvc_sync" data-id="${esc(x.id)}" data-n="${esc(x.name)}">جلب العروض</button></div>`).join('') : '<div class="empty">لا نتائج</div>') : ''}
+    ${g ? (g.length ? g.map((x) => `<div class="row pvc-group ${x.parent_id ? 'is-child' : ''}"><div class="g"><b dir="auto">${x.parent_id ? '↳ ' : ''}${esc(x.name)}</b>${x.parent_id ? '<span class="tag">قسم فرعي</span>' : '<span class="tag">قسم رئيسي</span>'}<div class="mut">${x.synced_at ? 'آخر مزامنة ' + fmtDate(x.synced_at) : 'لم تُجلب عروضه بعد'}</div></div><button class="btn s" data-a="pvc_sync" data-id="${esc(x.id)}" data-n="${esc(x.name)}">عرض المنتجات</button></div>`).join('') : '<div class="empty">لا نتائج</div>') : ''}
     <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px"><button class="btn s o" data-a="pvc_refresh">تحديث الأسعار والتوفر الآن</button>${PVC_TPL.map(([k, l]) => `<button class="btn s o" data-a="pvc_tpl" data-id="${k}">+ ${l}</button>`).join('')}</div></div>`;
-  const sg = PVC.sugg.length ? `<div class="sec">تطابقات مقترحة</div>${PVC.sugg.map((s, i) => `<div class="box"><b dir="auto">${esc(s.offers[0].name)}</b> <span class="tag ${s.verified ? 'ok' : 'pg'}">${s.verified ? 'الدولة والعملة متطابقتان' : 'تحقق من الدولة/العملة'}</span><div class="mut" dir="ltr">${s.offers.map((o) => `${PV_LBL[o.provider]} $${esc(o.cost_usd)}${o.available ? '' : ' (غير متوفر)'}`).join(' | ')}</div><button class="btn s" style="margin-top:8px" data-a="pvc_from" data-i="${i}">إنشاء منتج موحد</button></div>`).join('')}` : '';
+  const sg = PVC.sugg.length ? `<div class="sec">مقارنة المزودين والتطابقات المقترحة</div><div class="mut" style="margin-bottom:8px">المقارنة تعتمد على الاسم والمنطقة والعملة؛ راجع التطابق قبل الإضافة.</div>${PVC.sugg.map((s, i) => `<div class="box"><b dir="auto">${esc(s.offers[0].name)}</b> <span class="tag ${s.verified ? 'ok' : 'pg'}">${s.verified ? 'الدولة والعملة متطابقتان' : 'تحقق من الدولة/العملة'}</span><div class="mut" dir="ltr">${s.offers.map((o) => `${PV_LBL[o.provider]} $${esc(o.cost_usd)}${o.available ? '' : ' (غير متوفر)'}`).join(' | ')}</div><button class="btn s" style="margin-top:8px" data-a="pvc_from" data-i="${i}">إنشاء منتج موحد</button></div>`).join('')}` : '';
   const offers = PVC.offers || [];
-  const s2 = `<div class="sec">٢) العروض المجلوبة (${offers.length})</div><div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:8px"><input id="pvc_oq" placeholder="بحث في العروض" value="${esc(PVC.oq)}" dir="ltr" style="flex:2;min-width:140px"><select id="pvc_op" style="flex:1;min-width:110px"><option value="">الكل</option>${['resellcodes', 'bulkepin'].map((k) => `<option value="${k}" ${PVC.op === k ? 'selected' : ''}>${PV_LBL[k]}</option>`).join('')}</select><button class="btn s" data-a="pvc_filter">تصفية</button></div>
+  const s2 = `<div class="sec">٢) العروض المجلوبة (${offers.length})</div><div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:8px"><input id="pvc_oq" placeholder="بحث في العروض" value="${esc(PVC.oq)}" dir="ltr" style="flex:2;min-width:140px"><select id="pvc_op" style="flex:1;min-width:110px"><option value="">الكل</option>${['resellcodes', 'bulkepin'].map((k) => `<option value="${k}" ${PVC.op === k ? 'selected' : ''}>${PV_LBL[k]}</option>`).join('')}</select><button class="btn s o" data-a="pvc_filter">تصفية</button><button class="btn s" data-a="pvc_compare">مقارنة العروض</button></div>
     ${offers.length ? offers.map((o) => `<label class="row" style="cursor:pointer"><input type="checkbox" data-a="pvc_sel" data-k="${esc(pvcKey(o))}" ${PVC.sel.has(pvcKey(o)) ? 'checked' : ''}><div class="g"><b dir="auto">${esc(o.name)}</b><div class="mut" dir="ltr">${esc(PV_LBL[o.provider])} · ${esc(o.group_name)} · $${esc(o.cost_usd)}${o.stock != null ? ' · stock ' + esc(o.stock) : ''}</div></div><span class="tag ${o.available ? 'ok' : 'bad'}">${o.available ? 'متوفر' : 'غير متوفر'}</span></label>`).join('') : '<div class="empty">اجلب عروض تصنيف من الخطوة ١</div>'}
     <button class="btn w" style="margin-top:8px" data-a="pvc_form" ${PVC.sel.size ? '' : 'disabled'}>إنشاء منتج موحد من المحدد (${PVC.sel.size})</button>`;
   const f = PVC.form; const pr = PVC.prev;
-  const s3 = f ? `<div class="box" style="margin-top:12px"><div class="sec" style="margin-top:0">٣) الربح والنشر</div>
+  const s3 = f ? `<div class="box" style="margin-top:12px"><div class="sec" style="margin-top:0">٣) الربح والنشر</div><div class="note">سيستخدم المنتج نسبة الربح العامة المحفوظة في إعدادات التسعير، ولن ننشئ له نسبة مستقلة.</div>
     <label class="fld"><span>اسم المنتج للزبون</span><input id="pvc_name" value="${esc(f.name)}"></label>
     <div style="display:flex;gap:8px"><label class="fld" style="flex:1"><span>نسبة الربح %</span><input id="pvc_pct" value="${esc(f.percent)}" inputmode="decimal" dir="ltr"></label><label class="fld" style="flex:1"><span>ربح ثابت (USD)</span><input id="pvc_fix" value="${esc(f.fixed)}" inputmode="decimal" dir="ltr"></label></div>
     ${f.template ? '<div class="mut">السعر يُحسب من عرض سعر حي عند الشراء (الكمية يكتبها الزبون).</div>' : ''}
@@ -270,13 +287,14 @@ const PVCH = {
   pvc_sync: (b) => guard(b, async () => { const r = await api('/admin/unified/sync', { method: 'POST', body: { provider: PVC.prov, kind: PVC.kind, group_id: b.dataset.id, name: b.dataset.n } }); toast(tt('تم جلب العروض: ') + r.count); await pvcLoadAll(); PVC.groups = (await api('/admin/unified/groups?' + new URLSearchParams({ provider: PVC.prov, kind: PVC.kind, q: PVC.q }))).groups; paint(); }),
   pvc_refresh: (b) => guard(b, async () => { const r = await api('/admin/unified/refresh', { method: 'POST', body: {} }); toast(tt('تم تحديث مجموعات: ') + r.refreshed); await pvcLoadAll(); paint(); }),
   pvc_filter: (b) => guard(b, async () => { PVC.oq = $('#pvc_oq').value.trim(); PVC.op = $('#pvc_op').value; await pvcLoadAll(); paint(); }),
+  pvc_compare: (b) => guard(b, async () => { PVC.oq = $('#pvc_oq').value.trim(); PVC.op = ''; await pvcLoadAll(); toast('تم تحديث المقارنة بين العروض المجلوبة'); paint(); }),
   pvc_sel: (b) => { const k = b.dataset.k; if (PVC.sel.has(k)) PVC.sel.delete(k); else PVC.sel.add(k); const x = $('[data-a=pvc_form]'); if (x) { x.disabled = !PVC.sel.size; x.textContent = tt('إنشاء منتج موحد من المحدد') + ` (${PVC.sel.size})`; } },
-  pvc_from: (b) => { const s = PVC.sugg[Number(b.dataset.i)]; PVC.sel = new Set(s.offers.map(pvcKey)); PVC.form = { name: s.offers[0].name, percent: '5', fixed: '0' }; PVC.prev = null; paint(); },
-  pvc_form: () => { const first = (PVC.offers || []).find((o) => PVC.sel.has(pvcKey(o))); PVC.form = { name: first ? first.name : '', percent: '5', fixed: '0' }; PVC.prev = null; paint(); },
-  pvc_tpl: (b) => { const t = PVC_TPL.find((x) => x[0] === b.dataset.id); PVC.form = { name: t[1], percent: '5', fixed: '0', template: t[0] }; PVC.prev = null; paint(); },
+  pvc_from: (b) => { const s = PVC.sugg[Number(b.dataset.i)]; PVC.sel = new Set(s.offers.map(pvcKey)); PVC.form = { name: s.offers[0].name, percent: String(PVC.globalRule?.percent ?? 0), fixed: String(PVC.globalRule?.fixed_usd ?? 0) }; PVC.prev = null; paint(); },
+  pvc_form: () => { const first = (PVC.offers || []).find((o) => PVC.sel.has(pvcKey(o))); PVC.form = { name: first ? first.name : '', percent: String(PVC.globalRule?.percent ?? 0), fixed: String(PVC.globalRule?.fixed_usd ?? 0) }; PVC.prev = null; paint(); },
+  pvc_tpl: (b) => { const t = PVC_TPL.find((x) => x[0] === b.dataset.id); PVC.form = { name: t[1], percent: String(PVC.globalRule?.percent ?? 0), fixed: String(PVC.globalRule?.fixed_usd ?? 0), template: t[0] }; PVC.prev = null; paint(); },
   pvc_cancel: () => { PVC.form = null; PVC.prev = null; paint(); },
   pvc_prev: (b) => guard(b, async () => { Object.assign(PVC.form, pvcFormVals()); PVC.prev = await post('/admin/unified/preview', { offers: [...PVC.sel].map(pvcRef), percent: PVC.form.percent, fixed_usd: PVC.form.fixed }); paint(); }),
-  pvc_pub: (b) => guard(b, async () => { const v = pvcFormVals(); Object.assign(PVC.form, v); const body = { name: v.name, percent: v.percent, fixed_usd: v.fixed }; if (PVC.form.template) body.template = PVC.form.template; else body.offers = [...PVC.sel].map(pvcRef); await post('/admin/unified/publish', body); toast(tt('تم نشر المنتج')); PVC.form = null; PVC.prev = null; PVC.sel = new Set(); await pvcLoadAll(); paint(); }),
+  pvc_pub: (b) => guard(b, async () => { const v = pvcFormVals(); Object.assign(PVC.form, v); const body = { name: v.name, percent: v.percent, fixed_usd: v.fixed, use_global: true }; if (PVC.form.template) body.template = PVC.form.template; else body.offers = [...PVC.sel].map(pvcRef); await post('/admin/unified/publish', body); toast(tt('تم نشر المنتج')); PVC.form = null; PVC.prev = null; PVC.sel = new Set(); await pvcLoadAll(); paint(); }),
   pvc_toggle: (b) => guard(b, async () => { await post('/admin/unified/product', { id: b.dataset.id, enabled: b.dataset.on === '1' }); await pvcLoadAll(); paint(); }),
   pvc_margin: (b) => { const cur = PVC.prods.find((p) => p.id === b.dataset.id); const pct = prompt(tt('نسبة الربح %'), cur?.percent ?? '5'); if (pct === null) return; const fx = prompt(tt('ربح ثابت (USD)'), cur?.fixed_usd ?? '0'); if (fx === null) return; guard(b, async () => { await post('/admin/unified/product', { id: b.dataset.id, percent: pct.trim(), fixed_usd: fx.trim() }); toast(tt('تم')); await pvcLoadAll(); paint(); }); },
   pvc_mode: (b) => guard(b, async () => { const id = b.dataset.id; const mode = document.getElementById('pvm_' + id).value; await post('/admin/unified/product', { id, mode, provider: document.getElementById('pvp_' + id).value }); toast(tt('تم')); await pvcLoadAll(); paint(); }),
@@ -297,7 +315,8 @@ const H = {
     await boot(true);
   }),
   retry: () => load(),
-  tab: (b) => { A.tab = b.dataset.k; load(); },
+  tab: (b) => { A.tab = b.dataset.k; A.drawer = false; load(); },
+  drawer: () => { A.drawer = !A.drawer; paint(); },
   pc_cats: async () => {
     PC.service = $('#pc_srv')?.value || PC.service; PC.q = $('#pc_q')?.value.trim() || ''; PC.f = ''; PC.show = 40;
     PC.err = ''; PC.loading = true; PC.catId = ''; PC.offers = []; PC.cats = []; PC.stats = []; paint();
